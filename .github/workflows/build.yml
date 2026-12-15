@@ -26,3 +26,9 @@ jobs:
       - name: Dedicated NeoForge GameTest
         timeout-minutes: 8
         run: gradle --no-daemon -Psmoke runGameTestServer
+      - name: Client model and screen smoke test
+        timeout-minutes: 7
+        run: |
+          set -o pipefail
+          xvfb-run -a gradle --no-daemon -Psmoke runClient | tee client-smoke.log
+          grep -q BRUZ_SCREEN_TEST_PASSED client-smoke.log

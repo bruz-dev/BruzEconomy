@@ -47,3 +47,10 @@ if (project.hasProperty('smoke')) {
         }
     }
 }
+
+if (project.hasProperty('smoke')) {
+    neoForge.runs.client {
+        systemProperty 'bruzeconomy.screenTest', 'true'
+        gameDirectory = file('build/smoke-client')
+    }
+}

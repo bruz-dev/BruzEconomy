@@ -115,7 +115,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
             g.fill(11,y+1,269,y+19,0xff593323);
         } else if(hot)g.fill(11,y+1,269,y+19,0x35ffc077);
         g.renderItem(r.icon(),14,y+2);
-        text(g,fit(name(r),132),35,y+3,r.available()?CREAM:MUTED);
+        text(g,fit(name(r),tab==2?82:112),35,y+3,r.available()?CREAM:MUTED);
         if(r.sell()){
             g.fill(35,y+14,151,y+17,0xff160f14);
             g.fill(36,y+14,36+114*r.fulfilled()/100,y+16,0xffffc76d);
@@ -125,6 +125,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
             right(g,tab==2?"Buy":"",199,y+6,MUTED);
         }
         if(tab==2){
+            right(g,r.sell()?"Sell":"Buy",145,y+4,r.sell()?GOLD:CREAM);
             g.fill(151,y+2,200,y+18,0xff302027);
             plot(g,r,154,y+4,43,12);
         }
@@ -185,11 +186,14 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
             if(over(x,y,147,133,24,16))tip(tab==0?"All in inventory":"One stack");
             boolean ready=quoted(b);
             String label=choice==null?"Select":busy()?"...":!choice.available()?"Closed":!ready?"Quote":
-                    b.accepted()==0?"Closed":b.accepted()+" ×   "+b.total()+"  ✓";
+                    b.accepted()==0?"Closed":(b.accepted()<quantity?b.accepted()+"/"+quantity:b.accepted()+"×")+"  "+b.total()+" ✓";
             button(g,175,133,95,fit(label,88),choice!=null&&choice.available()&&!stale()&&b.funds()>=0,over(x,y,175,133,95,16));
             if(over(x,y,175,133,95,16)&&ready)tip((tab==0?"Sell ":"Buy ")+b.accepted()+" of "+quantity,
                 b.total()+" spurs total",b.accepted()<quantity?"Confirm partial fill":"Confirm trade");
-            if(b!=null&&!b.message().isEmpty()){
+            if(ready && b.accepted()>0 && b.accepted()<quantity){
+                g.fill(7,150,273,161,0xff251822);
+                center(g,"Partial  ·  "+b.accepted()+" of "+quantity+"  ·  "+b.total()+" spurs",140,152,GOLD);
+            }else if(b!=null&&!b.message().isEmpty()){
                 g.fill(7,150,273,161,0xff251822);
                 center(g,fit(b.message(),260),140,152,GOLD);
             }
@@ -226,7 +230,14 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
 
     @Override public boolean mouseClicked(double mouseX,double mouseY,int button){
         int x=(int)mouseX-leftPos,y=(int)mouseY-topPos;
-        if(search.isMouseOver(mouseX,mouseY))return super.mouseClicked(mouseX,mouseY,button);
+        if(search.isMouseOver(mouseX,mouseY)){
+            setFocused(search);
+            search.setFocused(true);
+            if(button==1)search.setValue("");
+            else search.mouseClicked(mouseX,mouseY,button);
+            return true;
+        }
+        setFocused(null);
         search.setFocused(false);
         if(menu.board==null)return true;
         List<Row> rows=visible();
@@ -265,8 +276,15 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     }
     private void flip(int delta){page=Math.clamp(page+delta,0,Math.max(0,(visible().size()-1)/4));selected="";}
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy){flip(dy>0?-1:1);return true;}
+    @Override public boolean charTyped(char c,int modifiers){
+        return search.isFocused() && search.charTyped(c,modifiers);
+    }
     @Override public boolean keyPressed(int key,int scan,int mods){
-        if(search.isFocused()&&key!=256){search.keyPressed(key,scan,mods);return true;}
+        if(search.isFocused()&&key!=256){
+            if(key==257 || key==335)setFocused(null);
+            else search.keyPressed(key,scan,mods);
+            return true;
+        }
         return super.keyPressed(key,scan,mods);
     }
     @Override protected void renderLabels(GuiGraphics g,int x,int y){}

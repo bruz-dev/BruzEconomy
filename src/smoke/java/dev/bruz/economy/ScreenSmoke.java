@@ -1,0 +1,58 @@
+package dev.bruz.economy;
+
+import dev.bruz.economy.ExchangeNetwork.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.*;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import java.util.*;
+
+/** Only compiled with -Psmoke. Run in a disposable development client. */
+@Mod(value=BruzEconomy.ID,dist=Dist.CLIENT)
+public final class ScreenSmoke {
+    private boolean done;
+    public ScreenSmoke(){
+        if(Boolean.getBoolean("bruzeconomy.screenTest"))NeoForge.EVENT_BUS.addListener(this::loaded);
+    }
+
+    private void loaded(ClientTickEvent.Post event){
+        Minecraft mc=Minecraft.getInstance();
+        if(done||mc.screen==null||mc.getOverlay()!=null)return;
+        done=true;
+        for(var terminal:List.of(BruzEconomy.VENDOR.get(),BruzEconomy.DISPLAY.get())){
+            var model=mc.getBlockRenderer().getBlockModel(terminal.defaultBlockState());
+            if(model==mc.getModelManager().getMissingModel())throw new AssertionError("Missing model "+terminal);
+        }
+        Inventory inv=new Inventory(null);
+        inv.setItem(0,new ItemStack(Items.IRON_INGOT,64));
+        inv.setItem(1,new ItemStack(Items.COPPER_INGOT,28));
+        inv.setItem(2,new ItemStack(BruzEconomy.DISPLAY_ITEM.get()));
+        var vendor=new TerminalMenu.Vendor(1,inv,null,null,BlockPos.ZERO);
+        var display=new TerminalMenu.Display(2,inv,null,null,BlockPos.ZERO);
+        var rows=List.of(row(Items.IRON_INGOT,4,74),row(Items.COPPER_INGOT,6,36),
+            row(Items.GOLD_INGOT,24,50),row(Items.COAL,3,82));
+        for(TerminalMenu menu:List.of(vendor,display)){
+            boolean counter=menu==vendor;
+            menu.board=new Board(menu.containerId,menu.session,1,System.currentTimeMillis(),false,
+                counter?12480:-1,"",0,0,0,"",rows);
+            menu.receivedAt=System.nanoTime();
+            var screen=new ExchangeScreen(menu,inv,Component.literal(counter?"Bruz Central Exchange":"The Market Broker"));
+            screen.init(mc,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight());
+            var g=new GuiGraphics(mc,mc.renderBuffers().bufferSource());
+            screen.renderBg(g,0,0,0);
+            g.flush();
+        }
+        BruzEconomy.LOG.info("BRUZ_SCREEN_TEST_PASSED");
+        mc.stop();
+    }
+    private static Row row(Item item,int price,int filled){
+        return new Row(item.toString(),new ItemStack(item),"materials",true,price,price,64,filled,true,1.1,
+                List.of(4.0,4.8,4.2,5.1,4.8,5.6));
+    }
+}
