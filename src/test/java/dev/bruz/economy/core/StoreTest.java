@@ -5,9 +5,19 @@ public final class StoreTest {
     public static void main(String[] args)throws Exception{
         Path root=Files.createTempDirectory("bruz-test-");
         try{
-            var s=MarketStore.open(root,id->true);if(s.canTrade()||s.quarantined())throw new AssertionError("default must disable live trade");
-            var cfg=root.resolve("economy.properties");Files.writeString(cfg,Files.readString(cfg).replace("experimentalTrading=false","experimentalTrading=true"));
-            s=MarketStore.open(root,id->true);if(!s.canTrade())throw new AssertionError("explicit flag");
+            var s=MarketStore.open(root,id->true);if(!s.canTrade()||s.quarantined())throw new AssertionError("fresh world readiness");
+            var cfg=root.resolve("economy.properties");
+            if(!s.market.openReserve() || s.market.budget()>Market.DEFAULT.dailyCap()/4)throw new AssertionError("opening reserve");
+            s.save();
+            long reserve=s.market.budget();
+            s=MarketStore.open(root,id->true);
+            if(s.market.openReserve()||s.market.budget()!=reserve)throw new AssertionError("restart refill");
+            Files.writeString(cfg,Files.readString(cfg).replace("experimentalTrading=true","experimentalTrading=false"));
+            s=s.reload(id->true);
+            if(s.canTrade()||s.market.budget()!=reserve)throw new AssertionError("pause");
+            Files.writeString(cfg,Files.readString(cfg).replace("experimentalTrading=false","experimentalTrading=true").replace("dailyCap=1500","dailyCap=1600"));
+            s=s.reload(id->true);
+            if(!s.canTrade()||s.market.budget()!=reserve)throw new AssertionError("policy reload");
             for(int i=0;i<168;i++)s.market.advance(10);s.save();var q=s.market.quote("minecraft:iron_ingot",1);if(q.accepted()!=1)throw new AssertionError("quote");
             UUID id=s.prepare(UUID.randomUUID(),q,0,"0:1->0");if(s.canTrade())throw new AssertionError("in-flight lock");
             var restarted=MarketStore.open(root,x->true);if(!restarted.quarantined()||restarted.canTrade())throw new AssertionError("prepared crash quarantine");

@@ -11,6 +11,14 @@ public final class CoreTest {
     static Market load(byte[] b)throws IOException{return Market.read(new DataInputStream(new ByteArrayInputStream(b)),Market.DEFAULT,Market.defaults());}
     public static void main(String[] args)throws Exception{
         Market a=ready(123),b=load(save(a));check(Arrays.equals(save(a),save(b)));String id="minecraft:iron_ingot";
+        check(a.views().stream().allMatch(v->v.history().size()==12 && v.event()>=.45-1e-8 && v.event()<=1.75));
+        Market test=ready(97);
+        test.commit(test.quote("bruzfactions:claimblock",1),false);
+        test.commit(test.quote("bruzfactions:large_claimblock",1),false);
+        check(test.chunks()==26);
+        test.reconcile(0);check(load(save(test)).money()==0);
+        rejects(()->test.reconcile(-1));
+        rejects(()->test.reconcile(Market.MAX_STOCK+1));
         var whole=a.quote(id,20);check(whole.accepted()==20);long initial=a.money();a.commit(whole,false);check(a.money()==initial+whole.total());rejects(()->a.commit(whole,false));
         long sum=0;for(int i=0;i<20;i++){var q=b.quote(id,1);check(q.accepted()==1);sum+=q.total();b.commit(q,false);}check(sum==whole.total());
         check(a.views().stream().filter(v->v.id().equals(id)).findFirst().orElseThrow().marginal()<b.views().stream().filter(v->v.id().equals(id)).findFirst().orElseThrow().reference());

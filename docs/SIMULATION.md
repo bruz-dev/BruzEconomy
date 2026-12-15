@@ -6,12 +6,12 @@ Five-seed means:
 
 | Metric | Near-fixed | Adaptive |
 | --- | ---: | ---: |
-| Mean absolute relative money-stock error after day 14 | 19.84% | 7.60% |
-| Final stock (target 110,000) | 102,596 | 105,380 |
-| Vendor issuance concentration HHI | .1016 | .0640 |
-| Unfilled offered units | 535,776 | 918,359 |
-| Strategic purchases | 601 | 856 |
-| Players able to afford a small anchor at end | 19.6 | 20 |
+| Mean absolute relative money-stock error after day 14 | 15.22% | 6.28% |
+| Final stock (target 110,000) | 103,811 | 106,802 |
+| Vendor issuance concentration HHI | .0724 | .0562 |
+| Unfilled offered units | 975,982 | 1,110,276 |
+| Strategic purchases | 561.4 | 819 |
+| Players able to afford a small anchor at end | 20 | 20 |
 
 No positive overshoot was observed in these runs. The higher unfilled offered units in the adaptive model is a material trade-off, not a success metric. The offered count is only from positive and profitable partial quotes; it does not measure all latent offers. The agents do not model real recipes, physical routes, full inventory constraints, agent entry/exit, technology adoption or long-term price-responsive capital investment. The simulated claim cap is per agent, a crude proxy for faction caps. The simulation is not evidence of live economic stability; run stress tests with real pack recipes and actual player behavior before activation.
 
