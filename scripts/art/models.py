@@ -48,8 +48,8 @@ def write(name):
 def coin(x,y,z,n):
     for j in range(n):
         for a in (0,45):
-            block(x-1.1,y+j*.55,z-1.1,2.2,.52,2.2,"gold",rot=("y",a,[x,y,z]) if a else None,
-                  only=sides if not a else sides[:4])
+            block(x-1.1,round(y+j*.55+(0.012 if a else 0),3),z-1.1,2.2,.52,2.2,"gold",rot=("y",a,[x,y,z]) if a else None,
+                  only=sides if not a else sides[:4]+["up"])
 
 
 # The counting house. Two storeys with a bevelled glass canopy and a mechanical till.
@@ -104,21 +104,17 @@ block(7.5,17.7,7.5,1,1.5,1,"ink")
 block(6.9,15.8,6.9,2.2,2.1,2.2,"light")
 for y in (15.6,17.7):block(6.7,y,6.7,2.6,.4,2.6,"gold")
 for a in (0,45):
-    block(4,10.65,4,8,.6,8,"copper",rot=("y",a,[8,11,8]) if a else None,only=sides if not a else sides[:4])
+    block(4,10.66 if a else 10.65,4,8,.6,8,"copper",rot=("y",a,[8,11,8]) if a else None,only=sides if not a else sides[:4]+["up"])
 coin(5.25,11.25,6.75,3)
 coin(8,11.25,8.6,6)
 coin(10.75,11.25,6.75,2)
 write("vendor")
 
 # The broker. A brass-banded, clipped-corner bath, a floating face and a silk stovepipe hat.
-def octagon(y,h,w,mat):
-    for a in (0,45):
-        block(8-w/2,y,8-w/2,w,h,w,mat,rot=("y",a,[8,y,8]) if a else None,
-              only=sides if not a else sides[:4])
 # Cross-lapped staves form a stepped barrel with a hot core.
 for y,h,w,mat in [(0,.65,11,"steel"),(.55,5,12,"wood"),(.8,.75,12.5,"gold"),(4.35,.65,12.5,"copper"),(5,1,13,"gold")]:
     block(8-w/2,y,3,w,h,10,mat)
-    block(3,y,8-w/2,10,h,w,mat,only=["north","south","up"])
+    block(3,y+.01,8-w/2,10,h,w,mat)
 block(3.15,6,3.15,9.7,.28,9.7,"ember")
 for x in (3.2,11.8):
     block(x,1,1.65,1,4.6,1,"iron")
@@ -138,7 +134,7 @@ block(7.6,7.45,3.6,.8,.9,.7,"gold")
 block(3,13,3,10,.65,10,"ink")
 block(4.45,13.65,4.45,7.1,3.7,7.1,"ink")
 block(4.25,13.78,4.25,7.5,1.17,7.5,"velvet")
-block(4.2,17.2,4.2,7.6,.45,7.6,"steel")
+block(4.2,17.2,4.2,7.6,.45,7.6,"ink")
 block(7.35,13.78,3.95,1.3,1.17,.65,"gold")
 block(7.67,14.04,3.82,.66,.6,.25,"ribbon")
 write("market_display")

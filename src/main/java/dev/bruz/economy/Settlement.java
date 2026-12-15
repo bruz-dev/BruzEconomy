@@ -41,8 +41,18 @@ final class Settlement {
         String slots=changes.stream().map(c->c.slot+":"+c.before.getCount()+"->"+c.after.getCount()).reduce((a,b)->a+","+b).orElse("");
         UUID transaction=store.prepare(player.getUUID(),quote,account.getBalance(),slots);
         try{
-            if(credit){apply(player.getInventory(),changes);BankAdapter.settle(account,Math.toIntExact(quote.total()),true);}
-            else{BankAdapter.settle(account,Math.toIntExact(quote.total()),false);apply(player.getInventory(),changes);}
+            if(credit){
+                apply(player.getInventory(),changes);
+                store.stage(transaction,true);
+                BankAdapter.settle(account,Math.toIntExact(quote.total()),true);
+                store.stage(transaction,false);
+            }
+            else{
+                BankAdapter.settle(account,Math.toIntExact(quote.total()),false);
+                store.stage(transaction,false);
+                apply(player.getInventory(),changes);
+                store.stage(transaction,true);
+            }
             market.commit(quote,true);store.complete(transaction);
         }catch(Exception|LinkageError e){store.quarantine();BruzEconomy.LOG.error("Uncertain settlement {}; trading quarantined. Do not retry or automatically refund.",transaction,e);throw new IllegalStateException("Settlement uncertain; operator reconciliation required",e);}
     }

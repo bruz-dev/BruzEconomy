@@ -50,7 +50,7 @@ public final class Market {
     }
     // A single working reserve for the first active session. Never repeat on reconnect or reload.
     public synchronized boolean openReserve(){
-        if(opened || hour!=0 || issued!=0)return false;
+        if(opened || budget!=0 || issued!=0 || population>=.001)return false;
         opened=true;
         population=1;
         epi=StrictMath.sqrt(policy.technology*policy.access);

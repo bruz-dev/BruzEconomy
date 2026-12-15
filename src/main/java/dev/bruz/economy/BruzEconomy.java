@@ -64,7 +64,9 @@ public final class BruzEconomy {
     private static Path root;
     private static Method factionPermission;
     private static boolean factionPresent;
-    private static final Set<Long> sites=new HashSet<>();
+    private static final Set<String> sites=new HashSet<>();
+    private static String site(ServerLevel l,BlockPos pos){return l.dimension().location()+" "+pos.asLong();}
+    private static boolean dimension(ServerLevel l){return store.config.dimensions().contains(l.dimension().location().toString());}
     private record Sample(Vec3 pos,ResourceLocation dimension){}
     private static final Map<UUID,Sample> lastPositions=new HashMap<>();
     private static final Map<UUID,Integer> lastActions=new HashMap<>();
@@ -78,13 +80,13 @@ public final class BruzEconomy {
         events.addListener(this::placeBlock);events.addListener(this::explosion);events.addListener(this::interaction);
     }
     static Item item(String id){ResourceLocation key=ResourceLocation.tryParse(id);if(key==null||!BuiltInRegistries.ITEM.containsKey(key))return Items.AIR;return BuiltInRegistries.ITEM.get(key);}
-    private static boolean exists(String id){boolean ok=item(id)!=Items.AIR;if(!ok)LOG.warn("Catalogue item unavailable: {}",id);return ok;}
+
     private void start(ServerStartedEvent event){
         server=event.getServer();root=server.getWorldPath(LevelResource.ROOT).resolve(ID);
         try{
             Catalogue.active=new Catalogue();
-            store=MarketStore.open(root,Catalogue.active::resolve);
-            Path f=root.resolve("vendors.txt");if(Files.exists(f)){for(String line:Files.readAllLines(f)){if(!line.isBlank())sites.add(Long.parseLong(line));}if(sites.size()>16)throw new IOException("too many vendor sites");}
+            store=MarketStore.open(root,Catalogue.active::resolve,Catalogue::tag);
+            Path f=root.resolve("vendors.txt");if(Files.exists(f)){for(String line:Files.readAllLines(f)){if(!line.isBlank())sites.add(line.contains(" ")?line:"minecraft:overworld "+Long.parseLong(line));}if(sites.size()>16)throw new IOException("too many vendor sites");}
             factionPresent=ModList.get().isLoaded("bruzfactions");
             if(factionPresent)try{factionPermission=Class.forName("com.bruz.factions.BruzFactions").getMethod("allowed",Entity.class,Level.class,BlockPos.class,String.class);}catch(ReflectiveOperationException e){LOG.error("Faction permission adapter unavailable; terminal use blocked",e);}
             bankReady=BankAdapter.verify();
@@ -92,7 +94,14 @@ public final class BruzEconomy {
             if(store.quarantined())LOG.error("Pending settlement journal found; exchange quarantined. See docs/ADMIN.md");
         }catch(Exception e){store=null;LOG.error("BruzEconomy unavailable: state/config could not load",e);}
     }
-    private void stop(ServerStoppingEvent event){if(store!=null)try{store.save();}catch(Exception e){LOG.error("Market save failed",e);}}
+    private void stop(ServerStoppingEvent event){
+        if(store==null)return;
+        try{
+            store.save();
+            if(!store.quarantined() && Files.exists(root.resolve("pending.log")) && server.saveEverything(false,true,true))
+                store.checkpoint(false);
+        }catch(Exception ex){LOG.error("Clean checkpoint failed. Review journal before trading.",ex);}
+    }
     private void stopped(ServerStoppedEvent event){Catalogue.active=new Catalogue();store=null;server=null;sites.clear();lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;minutes=ticks=activeMinutes=0;root=null;}
     static boolean allowed(ServerPlayer player,ServerLevel level,BlockPos pos){
         if(!factionPresent)return true;
@@ -103,7 +112,7 @@ public final class BruzEconomy {
     private static boolean inRadius(BlockPos pos){if(store==null)return false;long x=pos.getX(),z=pos.getZ(),r=store.config.radius();return x*x+z*z<=r*r;}
     static boolean valid(ServerPlayer p,ServerLevel level,BlockPos pos,boolean vendor){
         if(store==null||p instanceof FakePlayer||p.isSpectator()||!p.isAlive()||p.level()!=level||!level.hasChunkAt(pos)||pos.distToCenterSqr(p.getX(),p.getY(),p.getZ())>36||!allowed(p,level,pos))return false;
-        if(vendor)return level.dimension().equals(Level.OVERWORLD)&&inRadius(pos)&&sites.contains(pos.asLong())&&level.getBlockState(pos).is(VENDOR.get());
+        if(vendor)return dimension(level)&&inRadius(pos)&&sites.contains(site(level,pos))&&level.getBlockState(pos).is(VENDOR.get());
         return level.getBlockState(pos).is(DISPLAY.get());
     }
     static boolean trading(ServerPlayer p){return store!=null&&store.canTrade()&&bankReady&&!p.isCreative()&&BankAdapter.starterZero();}
@@ -132,17 +141,18 @@ public final class BruzEconomy {
         try{Files.write(tmp,sites.stream().sorted().map(Object::toString).toList());Files.move(tmp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(tmp);}
     }
     private static int place(CommandSourceStack source,BlockPos pos)throws IOException{
-        if(store==null||!source.getLevel().dimension().equals(Level.OVERWORLD)||!inRadius(pos)||!source.getLevel().hasChunkAt(pos))throw new IllegalArgumentException("Loaded Overworld position inside configured radius required");
-        var level=source.getLevel();if(sites.contains(pos.asLong())&&level.getBlockState(pos).is(VENDOR.get()))return 1;
+        if(store==null||!dimension(source.getLevel())||!inRadius(pos)||!source.getLevel().hasChunkAt(pos))throw new IllegalArgumentException("Loaded allowed position inside configured radius required");
+        var level=source.getLevel();if(sites.contains(site(level,pos))&&level.getBlockState(pos).is(VENDOR.get()))return 1;
         if(!level.isEmptyBlock(pos)||!level.isEmptyBlock(pos.above())||sites.size()>=16)throw new IllegalArgumentException("Position is occupied or site limit reached");
         Direction facing=source.getEntity()==null?Direction.NORTH:source.getEntity().getDirection().getOpposite();
         if(!level.setBlockAndUpdate(pos,VENDOR.get().defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,facing)))throw new IllegalStateException("Placement failed");
-        sites.add(pos.asLong());try{saveSites();}catch(IOException e){sites.remove(pos.asLong());level.removeBlock(pos,false);throw e;}
+        sites.add(site(level,pos));try{saveSites();}catch(IOException e){sites.remove(site(level,pos));level.removeBlock(pos,false);throw e;}
         LOG.info("Operator {} placed vendor {}",source.getTextName(),pos);return 1;
     }
     private static int remove(CommandSourceStack source,BlockPos pos)throws IOException{
-        if(store==null||!source.getLevel().dimension().equals(Level.OVERWORLD)||!source.getLevel().hasChunkAt(pos)||!sites.contains(pos.asLong()))throw new IllegalArgumentException("Registered loaded vendor required");
-        sites.remove(pos.asLong());try{saveSites();}catch(IOException e){sites.add(pos.asLong());throw e;}
+        var level=source.getLevel();
+        if(store==null||!source.getLevel().hasChunkAt(pos)||!sites.contains(site(level,pos)))throw new IllegalArgumentException("Registered loaded vendor required");
+        sites.remove(site(level,pos));try{saveSites();}catch(IOException e){sites.add(site(level,pos));throw e;}
         if(source.getLevel().getBlockState(pos).is(VENDOR.get()))source.getLevel().removeBlock(pos,false);
         LOG.info("Operator {} removed vendor {}",source.getTextName(),pos);return 1;
     }
@@ -155,7 +165,7 @@ public final class BruzEconomy {
             .then(Commands.literal("status").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");var m=store.market;tell(c.getSource(),"Estimated stock "+m.money()+" | target "+Math.round(m.target())+" | EPI "+String.format(Locale.ROOT,"%.2f",m.epi())+" | issued "+m.issued()+" | burned "+m.burned()+" | reserve "+m.budget()+" | active hour "+m.hour()+" | experimental="+store.config.experimentalTrading()+" | quarantined="+store.quarantined()+" | bank API="+bankReady);return 1;})))
             .then(Commands.literal("reload").executes(c->admin(c.getSource(),()->{
                 Catalogue next=new Catalogue();
-                store=store.reload(next::resolve);
+                store=store.reload(next::resolve,Catalogue::tag);
                 Catalogue.active=next;
                 bankReady=BankAdapter.verify();
                 for(ServerPlayer player:server.getPlayerList().getPlayers())

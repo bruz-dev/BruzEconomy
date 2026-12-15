@@ -5,6 +5,10 @@ import net.minecraft.gametest.framework.*;
 import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.neoforge.gametest.*;
 import java.util.UUID;
+import net.minecraft.server.level.*;
+import net.minecraft.world.item.*;
+import net.minecraft.core.BlockPos;
+import com.mojang.authlib.GameProfile;
 
 @GameTestHolder(BruzEconomy.ID)
 @PrefixGameTestTemplate(false)
@@ -28,6 +32,65 @@ public final class ExchangeSmoke {
         test.assertTrue(block.getPistonPushReaction()==PushReaction.BLOCK,"movable vendor");
         test.assertTrue(!Catalogue.stack("bruzeconomy:market_display").isEmpty(),"broker missing");
         test.assertTrue(!BruzEconomy.VENDOR_MENU.get().equals(BruzEconomy.DISPLAY_MENU.get()),"shared menu");
+        try{
+            trade(test);
+        }catch(Exception failure){
+            throw new IllegalStateException("Settlement smoke test",failure);
+        }
         test.succeed();
+    }
+
+    private static void trade(GameTestHelper test)throws Exception{
+        var server=test.getLevel().getServer();
+        var level=server.overworld();
+        BlockPos pos=new BlockPos(0,120,0);
+        level.getChunkAt(pos);
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),"bruzeconomy placevendor 0 120 0");
+        var p=new ServerPlayer(server,level,new GameProfile(UUID.randomUUID(),"BruzSmoke"),ClientInformation.createDefault());
+        p.setPos(.5,120,2);
+        var inv=p.getInventory();
+        var vendor=new TerminalMenu.Vendor(1,inv,p,level,pos);
+        p.containerMenu=vendor;
+        test.assertTrue(vendor.stillValid(p),"vendor placement or authorization failed");
+        var account=BankAdapter.account(p);
+        test.assertTrue(account!=null && account.getBalance()==0,"empty authorized account");
+        var m=BruzEconomy.store.market;
+        m.openReserve();
+        var sale=m.quote("minecraft:iron_ingot",1);
+        inv.setItem(0,new ItemStack(Items.IRON_INGOT,2));
+        Settlement.execute(p,vendor,sale);
+        test.assertTrue(inv.getItem(0).getCount()==1 && account.getBalance()==sale.total(),"delivery");
+        try{
+            Settlement.execute(p,vendor,sale);
+            test.fail("replayed sale");
+        }catch(IllegalStateException expected){
+            test.assertTrue(inv.getItem(0).getCount()==1,"replay removed items");
+        }
+        BankAdapter.settle(account,300,true);
+        m.reconcile(account.getBalance());
+        var purchase=m.quote("bruzeconomy:market_display",1);
+        for(int i=1;i<36;i++)inv.setItem(i,new ItemStack(Items.STONE,64));
+        try{
+            Settlement.execute(p,vendor,purchase);
+            test.fail("full inventory accepted");
+        }catch(IllegalStateException expected){
+            test.assertTrue(account.getBalance()==300+sale.total(),"lost money on full inventory");
+        }
+        inv.setItem(1,ItemStack.EMPTY);
+        level.setBlockAndUpdate(pos.east(),BruzEconomy.DISPLAY.get().defaultBlockState());
+        var display=new TerminalMenu.Display(2,inv,p,level,pos.east());
+        p.containerMenu=display;
+        test.assertTrue(display.stillValid(p) && display.slots.isEmpty(),"read-only display");
+        try{
+            Settlement.execute(p,vendor,purchase);
+            test.fail("remote order accepted");
+        }catch(IllegalStateException expected){
+            test.assertTrue(account.getBalance()==300+sale.total(),"display debit");
+        }
+        p.containerMenu=vendor;
+        Settlement.execute(p,vendor,purchase);
+        test.assertTrue(inv.getItem(1).is(BruzEconomy.DISPLAY_ITEM.get()) && account.getBalance()==sale.total(),"broker purchase");
+        p.setPos(16,120,16);
+        test.assertTrue(!vendor.stillValid(p) && !display.stillValid(p),"distance check");
     }
 }

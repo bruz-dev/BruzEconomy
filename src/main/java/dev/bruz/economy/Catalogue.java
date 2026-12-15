@@ -11,6 +11,17 @@ final class Catalogue {
     private final Map<String,ItemStack> items=new HashMap<>();
     static Catalogue active=new Catalogue();
 
+    static List<String> tag(String key) {
+        var tag=net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM,ResourceLocation.parse(key));
+        var registry=net.minecraft.core.registries.BuiltInRegistries.ITEM;
+        List<String> ids=new ArrayList<>();
+        for(var holder:registry.getTagOrEmpty(tag)){
+            var stack=new ItemStack(holder.value());
+            if(stack.getMaxStackSize()>1 && !stack.isEmpty())ids.add(registry.getKey(holder.value()).toString());
+        }
+        if(ids.isEmpty())BruzEconomy.LOG.warn("Empty procurement tag {}",key);
+        return ids;
+    }
     boolean resolve(String id) {
         try {
             ItemStack stack=id.startsWith("tacz:") ? variant(ResourceLocation.parse(id)) :

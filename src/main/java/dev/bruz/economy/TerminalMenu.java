@@ -72,6 +72,12 @@ abstract class TerminalMenu extends AbstractContainerMenu {
         int lastOrder=-1000;
         Vendor(int id,Inventory inv,ServerPlayer p,ServerLevel l,BlockPos pos) {
             super(BruzEconomy.VENDOR_MENU.get(),id,p,l,pos);
+            // Keep pickups and settlement changes synchronized while the custom grid is open.
+            for(int i=0;i<36;i++)addSlot(new Slot(inv,i,0,0){
+                @Override public boolean isActive(){return false;}
+                @Override public boolean mayPlace(ItemStack stack){return false;}
+                @Override public boolean mayPickup(Player player){return false;}
+            });
         }
         void order(ServerPlayer p,Order request) {
             if(p!=owner || p.containerMenu!=this || request.menu()!=containerId || !session.equals(request.session())
