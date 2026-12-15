@@ -41,7 +41,7 @@ public final class MarketStore {
             String id=k.substring(5);String[] x=required(p,k).split(",",-1);if(x.length!=9)throw new IOException("bad catalogue row "+id);
             var g=new Market.Good(id,Market.Direction.valueOf(x[0]),x[1],Integer.parseInt(x[2]),Integer.parseInt(x[3]),Integer.parseInt(x[4]),Double.parseDouble(x[5]),Double.parseDouble(x[6]),Integer.parseInt(x[7]),bool(x[8]));
             if(g.direction()==Market.Direction.VENDOR_BUYS&&(id.startsWith("numismatics:")||id.startsWith("bruzeconomy:")||id.startsWith("bruzterrain:")||id.startsWith("bruzfactions:")||id.startsWith("tacz:")))throw new IOException("prohibited procurement "+id);
-            if(id.equals("bruzeconomy:vendor")||id.startsWith("numismatics:")||id.startsWith("tacz:"))throw new IOException("unsupported catalogue item "+id);
+            if(id.equals("bruzeconomy:vendor")||id.startsWith("numismatics:"))throw new IOException("unsupported catalogue item "+id);
             if(exists.test(id))goods.add(g);
         }
         Config c=new Config(policy,List.copyOf(goods),baseline,radius,enabled);

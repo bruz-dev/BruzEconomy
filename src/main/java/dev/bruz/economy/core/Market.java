@@ -77,6 +77,8 @@ public final class Market {
         new Good("bruzfactions:large_claimblock",Direction.VENDOR_SELLS,"territory",2000,500,10000,0,1,25,false),
         new Good("bruzterrain:prospector",Direction.VENDOR_SELLS,"exploration",500,100,2500,.1,1,0,true),
         new Good("bruzeconomy:market_display",Direction.VENDOR_SELLS,"information",300,100,1000,.1,1,0,true),
+        new Good("tacz:glock_17",Direction.VENDOR_SELLS,"equipment",800,400,1600,.08,1,0,false),
+        new Good("tacz:ak47",Direction.VENDOR_SELLS,"equipment",2000,1200,5000,.05,1,0,false),
         new Good("minecraft:iron_ingot",Direction.VENDOR_BUYS,"metals",4,1,30,100,2,0,false),
         new Good("minecraft:copper_ingot",Direction.VENDOR_BUYS,"metals",3,1,20,80,1,0,false),
         new Good("create:zinc_ingot",Direction.VENDOR_BUYS,"metals",4,1,30,80,1,0,false),

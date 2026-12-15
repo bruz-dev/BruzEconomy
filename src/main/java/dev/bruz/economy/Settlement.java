@@ -33,8 +33,8 @@ final class Settlement {
         if(!market.quote(quote.id(),quote.requested()).equals(quote)||quote.accepted()<1||quote.total()<1)throw new IllegalStateException("Quote changed; reconfirm");
         boolean credit=quote.direction()==Market.Direction.VENDOR_BUYS;
         if(!credit&&quote.total()>market.money())throw new IllegalStateException("Estimated money stock too low; operator audit required");
-        Item item=BruzEconomy.item(quote.id());if(item==Items.AIR)throw new IllegalStateException("Item unavailable");
-        ItemStack prototype=new ItemStack(item);
+        ItemStack prototype=Catalogue.stack(quote.id());
+        if(prototype.isEmpty())throw new IllegalStateException("Item unavailable");
         if(credit&&prototype.getMaxStackSize()<2)throw new IllegalStateException("Unstackable procurement disabled");
         var account=BankAdapter.account(player);BankAdapter.check(account,quote.total(),credit);
         var changes=plan(player.getInventory(),prototype,quote.accepted(),credit);

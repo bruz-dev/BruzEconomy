@@ -7,7 +7,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.ModList;
 import java.util.Arrays;
 
-/** Source-inspected 1.1.0 API. No creation of accounts, no card or physical coin settlement. */
+/** Numismatics 1.1.0 personal accounts. Only create after checking all starter values. */
 final class BankAdapter {
     static final int STANDARD_CAP=Integer.MAX_VALUE>>1;
     static boolean verify(){
@@ -27,6 +27,7 @@ final class BankAdapter {
     }
     static BankAccount account(ServerPlayer p){
         BankAccount a=Numismatics.BANK.getAccount(p.getUUID());
+        if(a==null&&starterZero())a=Numismatics.BANK.getAccount(p);
         if(a==null||a.type!=BankAccount.Type.PLAYER||!a.id.equals(p.getUUID())||!a.isAuthorized(p)||a.isClientSide())return null;
         return a;
     }
