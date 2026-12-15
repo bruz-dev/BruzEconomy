@@ -30,9 +30,12 @@ tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 check.dependsOn coreTest, storeTest
 
 // These dependency-free suites also run under plain javac via scripts/core-test.sh.
-tasks.named('test') {
+tasks.named('test') { testTask ->
     dependsOn coreTest, storeTest
-    failOnNoDiscoveredTests = false
+    // Gradle 8 lacks this switch. Both suites run as JavaExec tasks above.
+    if (testTask.hasProperty('failOnNoDiscoveredTests')) {
+        testTask.failOnNoDiscoveredTests = false
+    }
 }
 
 // Keep game tests and their structures out of release jars.
