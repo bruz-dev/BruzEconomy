@@ -2,7 +2,7 @@ package dev.bruz.economy;
 
 import dev.bruz.economy.ExchangeNetwork.*;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
@@ -44,11 +44,22 @@ public final class ScreenSmoke {
         for(TerminalMenu menu:List.of(vendor,display)){
             boolean counter=menu==vendor;
             menu.board=new Board(menu.containerId,menu.session,1,System.currentTimeMillis(),false,
-                counter?12480:-1,"",0,0,0,"",rows);
+                -1,"",0,0,0,"",rows);
             menu.receivedAt=System.nanoTime();
             var screen=new ExchangeScreen(menu,inv,Component.literal(counter?"Bruz Central Exchange":"The Market Broker"));
             screen.init(mc,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight());
+            if(counter){
+                // Select an inventory stack while payment is disabled, then supply an illustrative quote.
+                screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-280)/2+64,
+                        (mc.getWindow().getGuiScaledHeight()-238)/2+222,0);
+                menu.board=new Board(menu.containerId,menu.session,2,System.currentTimeMillis(),false,
+                        12480,Items.IRON_INGOT.toString(),64,64,211,"",rows);
+            }
             var g=event.getGuiGraphics();
+            // This callback follows the initial accessibility screen. Discard its retained text depth.
+            g.flush();
+            RenderSystem.depthMask(true);
+            org.lwjgl.opengl.GL11.glClear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT);
             g.fill(0,0,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight(),0xff221920);
             screen.renderBg(g,0,0,0);
             for(var widget:screen.children())if(widget instanceof Renderable r)r.render(g,0,0,0);
