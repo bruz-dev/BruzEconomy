@@ -23,3 +23,6 @@ jobs:
         with:
           name: bruzeconomy-development
           path: build/libs/*.jar
+      - name: Dedicated NeoForge GameTest
+        timeout-minutes: 8
+        run: gradle --no-daemon -Psmoke runGameTestServer

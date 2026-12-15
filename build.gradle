@@ -34,3 +34,16 @@ tasks.named('test') {
     dependsOn coreTest, storeTest
     failOnNoDiscoveredTests = false
 }
+
+// Keep game tests and their structures out of release jars.
+if (project.hasProperty('smoke')) {
+    sourceSets.main.java.srcDir 'src/smoke/java'
+    sourceSets.main.resources.srcDir 'src/smoke/resources'
+    neoForge.runs {
+        gameTestServer {
+            type = 'gameTestServer'
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'bruzeconomy'
+            gameDirectory = file('build/smoke')
+        }
+    }
+}

@@ -1,1 +1,20 @@
-{"variants":{"":{"model":"bruzeconomy:block/vendor"}}}
+{
+  "variants": {
+    "facing=north": {
+      "model": "bruzeconomy:block/vendor",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "bruzeconomy:block/vendor",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "bruzeconomy:block/vendor",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "bruzeconomy:block/vendor",
+      "y": 270
+    }
+  }
+}
