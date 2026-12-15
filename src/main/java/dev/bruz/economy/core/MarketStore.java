@@ -66,6 +66,10 @@ public final class MarketStore {
             m=prior.market.reconfigure(policy,goods);
         }else if(Files.exists(s)){try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){m=Market.read(in,policy,goods);if(in.read()!=-1)throw new IOException("trailing state bytes");}}
         else {if(Files.exists(root.resolve("pending.log")))throw new IOException("journal exists without market state");m=new Market(policy,goods,baseline,new SecureRandom().nextLong());}
+        m.configureEvents(new Market.Events(
+            Integer.parseInt(p.getProperty("shortMinHours","2")),Integer.parseInt(p.getProperty("shortMaxHours","12")),
+            Double.parseDouble(p.getProperty("shortAmplitude","0.25")),Integer.parseInt(p.getProperty("longMinHours","72")),
+            Integer.parseInt(p.getProperty("longMaxHours","336")),Double.parseDouble(p.getProperty("longAmplitude","0.4"))));
         MarketStore store=new MarketStore(root,c,m);if(prior!=null)store.save();else if(!Files.exists(s))store.save();
         if(prior!=null)store.quarantined=false;return store;
     }
@@ -74,7 +78,7 @@ public final class MarketStore {
     private static double number(Properties p,String k)throws IOException{return Double.parseDouble(required(p,k));}
     private static boolean bool(String s)throws IOException{if(!s.equals("true")&&!s.equals("false"))throw new IOException("invalid boolean");return Boolean.parseBoolean(s);}
     public static String defaultConfig(){
-        StringBuilder b=new StringBuilder("# Personal Numismatics account settlement. Set false to pause.\nexperimentalTrading=true\nbaseline=0\nradius=64\ndimensions=minecraft:overworld\nmoneyPerParticipant=5000\ndailyCap=1500\ncorrection=0.1\ndecay=2\nsensitivity=0.2\nmaxChange=0.1\ntechnology=1\naccess=1\nterritoryTarget=10\n# direction,sector,base,min,max,unitsPerDay,weight,chunkEquivalent,stable\n");
+        StringBuilder b=new StringBuilder("# Personal Numismatics account settlement. Set false to pause.\nexperimentalTrading=true\nbaseline=0\nradius=64\ndimensions=minecraft:overworld\nmoneyPerParticipant=5000\ndailyCap=1500\ncorrection=0.1\ndecay=2\nsensitivity=0.2\nmaxChange=0.1\ntechnology=1\naccess=1\nterritoryTarget=10\nshortMinHours=2\nshortMaxHours=12\nshortAmplitude=0.25\nlongMinHours=72\nlongMaxHours=336\nlongAmplitude=0.4\n# direction,sector,base,min,max,unitsPerDay,weight,chunkEquivalent,stable\n");
         for(var g:Market.defaults())b.append("good.").append(g.id().replace(":","\\:")).append('=').append(g.direction()).append(',').append(g.sector()).append(',').append(g.base()).append(',').append(g.min()).append(',').append(g.max()).append(',').append(g.unitsPerDay()).append(',').append(g.weight()).append(',').append(g.chunkEquivalent()).append(',').append(g.stable()).append('\n');return b.toString();
     }
     public boolean quarantined(){return quarantined;}

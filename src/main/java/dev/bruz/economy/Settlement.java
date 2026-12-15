@@ -54,6 +54,7 @@ final class Settlement {
                 store.stage(transaction,true);
             }
             market.commit(quote,true);store.complete(transaction);
+            if(credit)BruzEconomy.recordSupply(player.getUUID(),quote.total());
         }catch(Exception|LinkageError e){store.quarantine();BruzEconomy.LOG.error("Uncertain settlement {}; trading quarantined. Do not retry or automatically refund.",transaction,e);throw new IllegalStateException("Settlement uncertain; operator reconciliation required",e);}
     }
 }

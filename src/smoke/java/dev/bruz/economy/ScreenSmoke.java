@@ -9,7 +9,11 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.*;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.common.Mod;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.Renderable;
+import java.io.IOException;
+import java.io.File;
 import net.neoforged.neoforge.common.NeoForge;
 import java.util.*;
 
@@ -21,7 +25,7 @@ public final class ScreenSmoke {
         if(Boolean.getBoolean("bruzeconomy.screenTest"))NeoForge.EVENT_BUS.addListener(this::loaded);
     }
 
-    private void loaded(ClientTickEvent.Post event){
+    private void loaded(ScreenEvent.Render.Post event){
         Minecraft mc=Minecraft.getInstance();
         if(done||mc.screen==null||mc.getOverlay()!=null)return;
         done=true;
@@ -44,9 +48,14 @@ public final class ScreenSmoke {
             menu.receivedAt=System.nanoTime();
             var screen=new ExchangeScreen(menu,inv,Component.literal(counter?"Bruz Central Exchange":"The Market Broker"));
             screen.init(mc,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight());
-            var g=new GuiGraphics(mc,mc.renderBuffers().bufferSource());
+            var g=event.getGuiGraphics();
+            g.fill(0,0,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight(),0xff221920);
             screen.renderBg(g,0,0,0);
+            for(var widget:screen.children())if(widget instanceof Renderable r)r.render(g,0,0,0);
             g.flush();
+            try(var capture=Screenshot.takeScreenshot(mc.getMainRenderTarget())){
+                capture.writeToFile(new File(counter?"exchange.png":"broker.png"));
+            }catch(IOException ex){throw new IllegalStateException(ex);}
         }
         BruzEconomy.LOG.info("BRUZ_SCREEN_TEST_PASSED");
         mc.stop();

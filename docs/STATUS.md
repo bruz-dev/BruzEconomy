@@ -1,43 +1,35 @@
-# Implementation and acceptance status
+# Verification and pack integration
 
-This is a development implementation, not a release candidate. The economic policy core is tested in isolation; the Minecraft integration is experimental source. Live settlement defaults to disabled.
+## 0.2.0 beta changes
 
-## Verification
+The chest placeholder has been replaced with two registered menus, a custom screen, a brass counting house and a top-hatted Market Broker. Old broker items keep their registry ID. The vendor has no item form. Both blocks light their surroundings and face the player. Only a validated operator site can transact. Display viewers receive public market rows, server time and reference history without personal account data.
 
-- Local OpenJDK 21.0.12.1: Java-only core compiled, CoreTest passed 3,233 assertions, StoreTest passed its persistence/journal checks, and all ten seeded 90-day simulation scenarios ran to completion. See SIMULATION.md and simulation.csv.
-- Core tests exercise bounded issuance, cumulative marginal rounding and split invariance, partial fills, quote revisions, deterministic restoration, config validation, journal quarantine and explicit checkpoint/archive. These are not actual bank or inventory crash tests.
-- Local full build attempt failed before dependency resolution: `gradle clean build` returned exit 127 (`gradle: command not found`). Network access from the local environment also failed to resolve github.com. The Gradle build pins NeoForge 21.1.268, Java 21, Create 6.0.10 and Numismatics 1.1.0+neoforge-mc1.21.1. GitHub Actions run [49667488078](https://github.com/bruz-dev/BruzEconomy/actions/runs/49667488078) was in progress when checked; no successful full compile or JAR has been verified. Do not interpret a queued/running build as a pass.
-- Dedicated server/client launch, full-pack integration, actual Numismatics debit/credit, adversarial menu packets, crashes between real external mutations and profiling have NOT passed acceptance because they have not been executed.
+This release adds a single-use opening reserve, more commodities, sector filters, configurable disturbances, stock reconciliation, reload migration, journal stages and a clean-stop checkpoint. Existing version 1 snapshots are read with their original catalogue and policy. Existing configurations retain the old trading switch and catalogue. To add rows to established worlds, edit properties while the old world is running and use the economy reload command. Version 2 snapshots cannot be downgraded directly.
 
-## Repository and dependency inspection
+## Evidence
 
-Inspected BruzTerrain and BruzFactions master build/registration/protection sources: NeoForge 21.1.268, Java 21; small and large claims cover 1/25 chunks, recoverable; default faction limit 128. Prospector successful surveys damage the held item and apply 40-tick cooldown. Small claim recipe still exists. The supplied KubeJS integration script must be installed and tested in the actual pack. No companion changes made.
+- Java 21 CoreTest passed 3,238 checks. StoreTest exercised snapshot restore, prevention of repeated starting grants, config pause and reload, deterministic tag precedence, interrupted journal stages, quarantine, checkpoint and backup. The [ten seeded runs](SIMULATION.md) are hypothetical.
+- [Server integration run](https://github.com/bruz-dev/BruzEconomy/actions/runs/49674030956) passed with NeoForge 21.1.268, Create 6.0.10 and Numismatics 1.1.0. The test creates a survival ServerPlayer in a disposable GameTest world, places a registered counter and uses the real bank adapter and settlement service. It checks debit, credit, insufficient funds, replay, full inventory, purchase delivery, distance and display isolation. This test bypasses the network transport. It does not establish multiplayer compatibility.
+- [NeoForge client run](https://github.com/bruz-dev/BruzEconomy/actions/runs/49674237641) resolved both block models and drew both screen backgrounds with synthetic prices and real item icons. The headless runner logged unavailable narrator and audio devices and a GLSL capability warning. Sound, human input, live menu packets and pack-specific overlays need interactive verification.
+- The [build workflow](../.github/workflows/build.yml) packages before compiling isolated smoke sources. Inspect the final run for the chunk-write and client rendering checks. Only use artifacts from green runs.
+- No complete Bruz pack instance, existing player world or interactive multiplayer clients were supplied. Real-world crash consistency, other mods' custom data loading, operator economics, balance and production throughput still require pack acceptance.
 
-Numismatics release 1.1.0+neoforge-mc1.21.1 is Modrinth kVi3TESX (maven.modrinth:Jdbbtt0i:kVi3TESX). Create release is LNytGWDc:UjX6dr61. Upstream 1.21.1/dev gradle.properties declares 1.1.0. Source inspected: dev.ithundxr.createnumismatics.content.backend.Coin values 1,8,16,64,512,4096; GlobalBankManager.getAccount(UUID) does not create; getAccount(Player) can mint configured starter coins; BankAccount.getBalance(), deposit(int), deduct(int,boolean), isAuthorized(Player), public id/type. getBalance exposes only standard balance; additionalBalance exists. Source branch is not a verified release artifact. The exact pinned binaries still require dependency compilation and runtime inspection. The source appears to use differently capitalized keys for overflow serialization and loading; do not rely on overflow accounting without confirming the released artifact.
+## Dependencies and acquisition
 
-## Scope and assumptions
+**Numismatics.** Inspected Modrinth kVi3TESX bytecode. Coin values in spurs are 1, 8, 16, 64, 512 and 4096. UUID lookup reads an existing account. Player lookup can create one and applies the six starter settings. Settlement requires the owner's server-side PLAYER account, uses deposit and non-forced deduct, checks the resulting balance and rejects standard balances approaching 1,073,741,823. Hidden overflow is outside the estimate. The release's save and load paths differ in capitalization for the additional balance field. Audit high-balance accounts separately. No coin crafting route was seen in the built-in recipe list. Review pack loot, starter kits, commands, creative vendors and scripted rewards. Keep normal private vendors and transfers available.
 
-| Area | Status |
-| --- | --- |
-| Finite procurement, exponential cumulative payouts, integer rounding, reserve caps, adaptive reference prices | Core implemented and isolated tests run |
-| Participation, disturbances, claim-equivalent targets | Core implemented; live active-time estimator approximates engagement; technology/accessibility neutral by default; no measured faction capacity, downward claim-price adjustment frozen |
-| Strategic catalogue | Initial plain-item catalogue; guns and component-bearing variants excluded pending integration |
-| Physical vendor, remote read-only display, permissions, op commands | Source implemented; provisional vanilla chest UI with ghost icons; runtime unverified |
-| Currency | Existing owner-authorized personal bank account only; no cards/physical settlement; zero starter requirement; baseline stock is an estimate, audit is lower bound, no comprehensive external mint/burn tracking |
-| Settlement and durability | Server-side preflight and quote checks, durable prepare/applied journal, restart quarantine; no cross-domain atomic commit, no automatic rollback/replay, no verified real crash recovery; menu click protocol has not been proven replay-safe against malicious clients |
-| Persistence and config | World-local snapshot, validation, bounded journal, operator backup/checkpoint; restart required; explicit policy/catalogue migration not implemented |
-| Protection and progression | Source-level vanilla filters, authorized site check, relocation tags and recipe script; Create/Sable contraptions, projectiles, other mod writes, alternate loot and TaCZ acquisition are unverified |
-| Performance | Bounded quote/menu/participation operations; synchronous disk writes may stall server; no multiplayer load test |
-| Economic tuning | Hypothetical five-seed comparison; adaptive policy reduces modeled stock error and issuance concentration but increases unfilled offered units; not validated on real supply chains |
+**BruzFactions.** Checked master for the small anchor recipe, allowed method and protection event. A false NeoForge recipe condition overrides the shipped small anchor recipe. Apply the KubeJS output removal after other recipe changes. Both terminals also validate block.modify on the server. Default target is ten chunk-equivalents per normalized player-day and counts a large anchor as 25. Existing recoverable anchors and a 128-chunk faction cap can saturate demand. No direct net territory or remaining faction capacity is inferred. Downward territory adjustments stay frozen.
 
-For a pre-existing economy, prepare economy.properties with audited baseline before first initialization; changing baseline after the snapshot exists is not a migration. Keep a full world backup. Do not erase market.bin or pending.log to unlock trading. See ADMIN.md.
+**BruzTerrain.** Master already registers 256 durability and damages the used hand after a successful survey. No companion edits. Check main hand, off hand, cooldown and unsupported dimensions in survival. Repair-grid combination, anvil and enchantment compatibility can alter lifetime. This mod does not force an unextendable lifetime.
 
-## Remaining release gates
+**TaCZ.** Inspected the NeoForge 1.2.0-hotfix2 artifact, its common index, stack builder and bundled 1.21.1 recipe IDs. The default equipment entries are two illustrative game variants. The server constructs exact component-bearing stacks through the optional API. The jar includes false-condition recipe overrides and the pack script removes the corresponding recipe IDs. TaCZ custom packs can supply additional definitions outside the vanilla loader. Check the active server pack, workbench, loot, traders, quest rewards and JEI after reload. If a parallel route survives, remove that pack definition or disable the row before launch. No ammunition restrictions are imposed.
 
-1. Successful full dependency build and exact-version dedicated server and client startup.
-2. Test real Numismatics account lifecycle, transfer and conservation; audit alternative mint and burn paths and hidden balances/cash; reconcile supply.
-3. Verify stale/replayed/malformed clicks, partial fills, denied interactions, copied terminals, full inventories, creative and fake players, bank ownership, disconnects and injected process crashes at every external mutation.
-4. Install and verify final progression recipes, TaCZ gun variants/workbench/loot, prospector repair, Create/Sable relocation, faction protections, and physical vendor access in the actual pack.
-5. Profile simultaneous users and disk durability, tune policy against real production, implement remaining acceptance features and migration procedures.
+**Transport.** Create 6.0.10 ships the non_movable tag. The vendor is in it and c:relocation_not_supported. Sable 2.0.6 SubLevelAssemblyHelper.moveBlocks writes through LevelChunk.setBlockState. AnchorMixin checks this path and rejects copies outside registered sites and writes over active vendors. Client writes are left alone. Test actual Create and Sable assembly, direct section writers, contraptions, explosions and server management tools. Code bypassing LevelChunk can escape the hook.
 
-Keep experimentalTrading=false until those release gates are met. 
+## Disposable pack checklist
+
+1. Confirm zero starter amounts and stock baseline. Run both the vanilla and economy reloads. Try every strategic recipe at a real crafting station, inspect outputs with JEI and audit alternate workstations, loot and scripted routes.
+2. Visit two counters simultaneously. Sell the same commodity against the last available budget and confirm the other quote expires. Check item counts and account conservation after reconnect. Reject copied stacks with changed components, stale sessions, wrong dimensions, mismatched positions, creative and automation users. Check the broker's recovery with a pickaxe.
+3. Attempt assembly and displacement, review faction and spawn permissions as a guest, and test vendor removal through the operator command. Verify the broker cannot initiate a trade or expose inventory capabilities.
+4. Inject shutdowns at each journal stage on backups. Compare market, bank and inventory saves. Verify safe quarantine after uncertain stops and no repeated payment. Measure disk latency per settlement and client packet cost with many viewers.
+5. Benchmark iron farms, renewable copper and gold, village trades, Create Cobblestone and crushing chains, fuel conversion, crop mills, alternate dimensions and cheap recipe reversals. Prices and weights are operator controls. Reduce a problematic row's weight, remove it through reload or add a targeted pack recipe override. No global industrial or villager changes are made.

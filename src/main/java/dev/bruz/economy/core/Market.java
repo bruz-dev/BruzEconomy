@@ -25,6 +25,15 @@ public final class Market {
         }
     }
     private static boolean range(double x,double lo,double hi){return Double.isFinite(x)&&x>=lo&&x<=hi;}
+    public record Events(int shortMin,int shortMax,double shortAmplitude,int longMin,int longMax,double longAmplitude) {
+        public Events {
+            if(shortMin<2 || shortMax<shortMin || shortMax>48 || longMin<48 || longMax<longMin ||
+                    longMax>2160 || !range(shortAmplitude,0,.5) || !range(longAmplitude,0,.6))
+                throw new IllegalArgumentException("Invalid demand disturbance bounds");
+        }
+    }
+    private Events events=new Events(2,12,.25,72,336,.4);
+    void configureEvents(Events settings){events=settings;}
     public static final Policy DEFAULT = new Policy(5000,1500,.1,2,.2,.1,1,1,10);
     private static final class Entry {
         final Good good; double price, flow, saturation, demand=1, carry; long q, budget, volume;
@@ -104,6 +113,8 @@ public final class Market {
     public synchronized long budget(){return budget;}
     public synchronized long hour(){return hour;}
     public synchronized double epi(){return epi;}
+    public double saturation(String id){return entries.get(id).saturation;}
+    public double issuanceRate(){return rate;}
     public synchronized double target(){return policy.moneyPerParticipant*epi;}
     public synchronized void territorySaturated(boolean unknownOrFull){territorySaturated=unknownOrFull;}
     // A replayable sector-correlated triangular disturbance. Randomized period and amplitude per sector/layer.
@@ -114,7 +125,10 @@ public final class Market {
         double a=((mix(key^cycle)>>>11)*0x1.0p-53*2-1)*amplitude;
         return 1+a*(1-Math.abs(2*phase-1));
     }
-    private double disturbance(Entry e){return layer(e.good.sector,72,265,.4,23)*layer(e.good.sector,2,11,.25,81);}
+    private double disturbance(Entry e){
+        return layer(e.good.sector,events.longMin,1+events.longMax-events.longMin,events.longAmplitude,23)
+            *layer(e.good.sector,events.shortMin,1+events.shortMax-events.shortMin,events.shortAmplitude,81);
+    }
     private static double clamp(double x,double lo,double hi){return Math.max(lo,Math.min(hi,x));}
     /** Advance exactly one active server-hour; activeHours is aggregate non-idle player-hours in that hour. */
     public synchronized void advance(double activeHours){

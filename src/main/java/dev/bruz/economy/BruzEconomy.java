@@ -65,6 +65,25 @@ public final class BruzEconomy {
     private static Method factionPermission;
     private static boolean factionPresent;
     private static final Set<String> sites=new HashSet<>();
+    // Publish a tiny immutable index so unrelated chunk writes do not look up the old state.
+    private static volatile long[] anchors=new long[0];
+    private static void indexSites(){
+        anchors=sites.stream().mapToLong(key->Long.parseLong(key.substring(key.indexOf(' ')+1))).sorted().toArray();
+    }
+    public static boolean guardCandidate(BlockPos pos,BlockState next){
+        if(next.getBlock() instanceof TerminalBlock terminal && terminal.vendor)return true;
+        long[] index=anchors;
+        return index.length>0 && Math.abs(pos.getX())<=1024 && Math.abs(pos.getZ())<=1024
+            && Arrays.binarySearch(index,pos.asLong())>=0;
+    }
+    public static boolean preventWrite(ServerLevel level,BlockPos pos,BlockState before,BlockState after){
+        boolean source=before.getBlock() instanceof TerminalBlock block && block.vendor;
+        boolean destination=after.getBlock() instanceof TerminalBlock block && block.vendor;
+        if(!source && !destination)return false;
+        if(server==null || !server.isSameThread())return true;
+        // Register before placing and deregister before removal. Reject copied blocks at any other coordinate.
+        return source ? sites.contains(site(level,pos)) : !sites.contains(site(level,pos));
+    }
     private static String site(ServerLevel l,BlockPos pos){return l.dimension().location()+" "+pos.asLong();}
     private static boolean dimension(ServerLevel l){return store.config.dimensions().contains(l.dimension().location().toString());}
     private record Sample(Vec3 pos,ResourceLocation dimension){}
@@ -72,6 +91,17 @@ public final class BruzEconomy {
     private static final Map<UUID,Integer> lastActions=new HashMap<>();
     private static int minutes,ticks,activeMinutes;
     private static boolean bankReady;
+    private static final Map<UUID,Long> suppliers=new HashMap<>();
+    private static boolean truncated;
+    static void recordSupply(UUID id,long payout){
+        if(suppliers.size()>=4096 && !suppliers.containsKey(id)){truncated=true;return;}
+        suppliers.merge(id,payout,Long::sum);
+    }
+    private static String concentration(){
+        if(truncated||suppliers.isEmpty())return "n/a";
+        double total=suppliers.values().stream().mapToDouble(Long::doubleValue).sum();
+        return String.format(Locale.ROOT,"%.3f",suppliers.values().stream().mapToDouble(v->Math.pow(v/total,2)).sum());
+    }
     public BruzEconomy(IEventBus bus){
         BLOCKS.register(bus);ITEMS.register(bus);MENUS.register(bus);bus.addListener(ExchangeNetwork::register);
         var events=NeoForge.EVENT_BUS;
@@ -87,6 +117,7 @@ public final class BruzEconomy {
             Catalogue.active=new Catalogue();
             store=MarketStore.open(root,Catalogue.active::resolve,Catalogue::tag);
             Path f=root.resolve("vendors.txt");if(Files.exists(f)){for(String line:Files.readAllLines(f)){if(!line.isBlank())sites.add(line.contains(" ")?line:"minecraft:overworld "+Long.parseLong(line));}if(sites.size()>16)throw new IOException("too many vendor sites");}
+            indexSites();
             factionPresent=ModList.get().isLoaded("bruzfactions");
             if(factionPresent)try{factionPermission=Class.forName("com.bruz.factions.BruzFactions").getMethod("allowed",Entity.class,Level.class,BlockPos.class,String.class);}catch(ReflectiveOperationException e){LOG.error("Faction permission adapter unavailable; terminal use blocked",e);}
             bankReady=BankAdapter.verify();
@@ -102,7 +133,7 @@ public final class BruzEconomy {
                 store.checkpoint(false);
         }catch(Exception ex){LOG.error("Clean checkpoint failed. Review journal before trading.",ex);}
     }
-    private void stopped(ServerStoppedEvent event){Catalogue.active=new Catalogue();store=null;server=null;sites.clear();lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;minutes=ticks=activeMinutes=0;root=null;}
+    private void stopped(ServerStoppedEvent event){Catalogue.active=new Catalogue();store=null;server=null;sites.clear();indexSites();suppliers.clear();truncated=false;lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;minutes=ticks=activeMinutes=0;root=null;}
     static boolean allowed(ServerPlayer player,ServerLevel level,BlockPos pos){
         if(!factionPresent)return true;
         if(factionPermission==null)return false;
@@ -145,14 +176,23 @@ public final class BruzEconomy {
         var level=source.getLevel();if(sites.contains(site(level,pos))&&level.getBlockState(pos).is(VENDOR.get()))return 1;
         if(!level.isEmptyBlock(pos)||!level.isEmptyBlock(pos.above())||sites.size()>=16)throw new IllegalArgumentException("Position is occupied or site limit reached");
         Direction facing=source.getEntity()==null?Direction.NORTH:source.getEntity().getDirection().getOpposite();
-        if(!level.setBlockAndUpdate(pos,VENDOR.get().defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,facing)))throw new IllegalStateException("Placement failed");
-        sites.add(site(level,pos));try{saveSites();}catch(IOException e){sites.remove(site(level,pos));level.removeBlock(pos,false);throw e;}
+        sites.add(site(level,pos));indexSites();
+        try{
+            if(!level.setBlockAndUpdate(pos,VENDOR.get().defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,facing)))
+                throw new IllegalStateException("Placement failed");
+            saveSites();
+        }catch(IOException|RuntimeException e){
+            sites.remove(site(level,pos));indexSites();
+            if(level.getBlockState(pos).is(VENDOR.get()))level.removeBlock(pos,false);
+            throw e;
+        }
         LOG.info("Operator {} placed vendor {}",source.getTextName(),pos);return 1;
     }
     private static int remove(CommandSourceStack source,BlockPos pos)throws IOException{
         var level=source.getLevel();
         if(store==null||!source.getLevel().hasChunkAt(pos)||!sites.contains(site(level,pos)))throw new IllegalArgumentException("Registered loaded vendor required");
         sites.remove(site(level,pos));try{saveSites();}catch(IOException e){sites.add(site(level,pos));throw e;}
+        indexSites();
         if(source.getLevel().getBlockState(pos).is(VENDOR.get()))source.getLevel().removeBlock(pos,false);
         LOG.info("Operator {} removed vendor {}",source.getTextName(),pos);return 1;
     }
@@ -177,8 +217,13 @@ public final class BruzEconomy {
                 var m=store.market;
                 tell(c.getSource(),String.format(Locale.ROOT,"%.1f active hours | N %.2f | T %.2f | A %.2f | %d chunks sold",
                         m.activeHours(),m.population(),store.config.policy().technology(),store.config.policy().access(),m.chunks()));
-                for(var v:m.views())tell(c.getSource(),String.format(Locale.ROOT,"%s %s %.2f | %d traded | %d reserved | %d%% filled | demand x%.2f",
-                    v.id(),v.sector(),v.marginal(),v.volume(),v.budget(),v.fulfilled(),v.event()));
+                tell(c.getSource(),"Session supplier HHI "+concentration()+" | daily issuance target "+Math.round(m.issuanceRate()));
+                var anchor=m.views().stream().filter(v->v.id().equals("bruzfactions:claimblock")).findFirst();
+                var iron=m.views().stream().filter(v->v.id().equals("minecraft:iron_ingot")).findFirst();
+                if(anchor.isPresent() && iron.isPresent() && iron.get().available())
+                    tell(c.getSource(),"Small claim at marginal rate: "+(long)Math.ceil(anchor.get().marginal()/iron.get().marginal())+" iron (before decay)");
+                for(var v:m.views())tell(c.getSource(),String.format(Locale.ROOT,"%s %s %.2f | %d traded | %d reserved | %d%% filled | demand x%.2f | saturation %.0f%%",
+                    v.id(),v.sector(),v.marginal(),v.volume(),v.budget(),v.fulfilled(),v.event(),100*m.saturation(v.id())));
                 return 1;
             })))
             .then(Commands.literal("stock").then(Commands.argument("amount",LongArgumentType.longArg(0,Market.MAX_STOCK))

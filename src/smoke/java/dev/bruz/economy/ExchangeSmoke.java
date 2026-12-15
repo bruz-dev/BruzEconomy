@@ -52,6 +52,10 @@ public final class ExchangeSmoke {
         var vendor=new TerminalMenu.Vendor(1,inv,p,level,pos);
         p.containerMenu=vendor;
         test.assertTrue(vendor.stillValid(p),"vendor placement or authorization failed");
+        level.getChunkAt(pos).setBlockState(pos,net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),false);
+        test.assertTrue(vendor.stillValid(p),"direct vendor removal succeeded");
+        level.getChunkAt(pos).setBlockState(pos.east(),BruzEconomy.VENDOR.get().defaultBlockState(),false);
+        test.assertTrue(!level.getBlockState(pos.east()).is(BruzEconomy.VENDOR.get()),"direct vendor copy succeeded");
         var account=BankAdapter.account(p);
         test.assertTrue(account!=null && account.getBalance()==0,"empty authorized account");
         var m=BruzEconomy.store.market;
