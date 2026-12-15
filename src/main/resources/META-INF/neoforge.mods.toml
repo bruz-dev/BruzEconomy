@@ -1,0 +1,32 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+[[mods]]
+modId="bruzeconomy"
+version="0.1.0-alpha"
+displayName="BruzEconomy"
+description='''Central adaptive exchange for Bruz. Experimental trading disabled by default.'''
+[[dependencies.bruzeconomy]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.268,21.2)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.bruzeconomy]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1,1.21.2)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.bruzeconomy]]
+modId="numismatics"
+type="required"
+versionRange="[1.1.0,1.1.1)"
+ordering="AFTER"
+side="BOTH"
+[[dependencies.bruzeconomy]]
+modId="create"
+type="required"
+versionRange="[6.0.10,6.0.11)"
+ordering="AFTER"
+side="BOTH"
