@@ -53,6 +53,7 @@ public final class ScreenSmoke {
                 int index=sorted.indexOf(sorted.stream().filter(r->r.icon().is(Items.IRON_INGOT)).findFirst().orElseThrow());
                 screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+20+23*(index%8),
                         (mc.getWindow().getGuiScaledHeight()-160)/2+52+21*(index/8),0);
+                screen.mouseScrolled(0,0,0,3);
                 screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+170,
                         (mc.getWindow().getGuiScaledHeight()-160)/2+80,0);
                 menu.board=new Board(menu.containerId,menu.session,2,System.currentTimeMillis(),false,
@@ -70,6 +71,32 @@ public final class ScreenSmoke {
             try(var capture=Screenshot.takeScreenshot(mc.getMainRenderTarget())){
                 capture.writeToFile(new File(counter?"exchange.png":"broker.png"));
             }catch(IOException ex){throw new IllegalStateException(ex);}
+        }
+        var settings=new java.util.TreeMap<String,String>();
+        var props=new java.util.Properties();
+        try{props.load(new java.io.StringReader(dev.bruz.economy.core.MarketStore.defaultConfig()));}
+        catch(IOException ex){throw new IllegalStateException(ex);}
+        props.forEach((k,v)->settings.put(k.toString(),v.toString()));
+        settings.put("stock","12480");
+        settings.put("rate.minecraft:iron_ingot","0.64");
+        var desk=new AdminScreen(new Admin.Panel(java.util.UUID.randomUUID(),settings,""));
+        int w=mc.getWindow().getGuiScaledWidth(),h=mc.getWindow().getGuiScaledHeight();
+        desk.init(mc,w,h);
+        var graphics=event.getGuiGraphics();
+        for(String name:List.of("admin","policy","pool")){
+            graphics.flush();RenderSystem.depthMask(true);
+            org.lwjgl.opengl.GL11.glClear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT);
+            graphics.fill(0,0,w,h,0xff221920);
+            desk.render(graphics,0,0,0);graphics.flush();
+            try(var capture=Screenshot.takeScreenshot(mc.getMainRenderTarget())){
+                capture.writeToFile(new File(name+".png"));
+            }catch(IOException ex){throw new IllegalStateException(ex);}
+            if(name.equals("admin"))desk.mouseClicked((w-208)/2+174,(h-160)/2+34,0);
+            if(name.equals("policy")){
+                desk.mouseClicked((w-208)/2+20,(h-160)/2+34,0);
+                desk.render(graphics,0,0,0);
+                desk.mouseClicked((w-208)/2+20,(h-160)/2+50,0);
+            }
         }
         BruzEconomy.LOG.info("BRUZ_SCREEN_TEST_PASSED");
         mc.stop();

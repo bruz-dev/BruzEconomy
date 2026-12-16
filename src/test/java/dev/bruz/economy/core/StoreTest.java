@@ -31,6 +31,19 @@ public final class StoreTest {
             Files.writeString(cfg,Files.readString(cfg)+"tag.test=VENDOR_BUYS,tagged,3,1,4,3,256,0\n");
             restarted=restarted.reload(x->true,key->List.of("minecraft:iron_ingot","minecraft:beetroot"));
             if(restarted.config.goods().stream().filter(g->g.sector().equals("tagged")).count()!=1)throw new AssertionError("tag overlap");
+            var edit=restarted.settings();
+            edit.setProperty("dailyCap","0");
+            try{restarted.edit(edit,x->true,key->List.of());throw new AssertionError("invalid cap");}
+            catch(IllegalArgumentException expected){}
+            if(!restarted.settings().getProperty("dailyCap").equals("300"))throw new AssertionError("failed edit persisted");
+            edit.setProperty("dailyCap","120");
+            edit.setProperty("good.minecraft:apple","VENDOR_BUYS,food,2,1,4,2,128,0");
+            var changed=restarted.edit(edit,x->true,k->List.of("minecraft:beetroot"));
+            changed.market.setPrice("minecraft:apple",3);changed.save();
+            changed=MarketStore.open(root,x->true,k->List.of("minecraft:beetroot"));
+            if(changed.market.views().stream().noneMatch(v->v.id().equals("minecraft:apple")&&v.marginal()==3)||changed.market.issued()!=q.total())throw new AssertionError("edit restart");
+            edit.remove("good.minecraft:apple");
+            if(changed.edit(edit,x->true,k->List.of("minecraft:beetroot")).market.views().stream().anyMatch(v->v.id().equals("minecraft:apple")))throw new AssertionError("remove");
             System.out.println("PASS: store, prepare/restart, applied/restart, checkpoint and backup");
         }finally{try(var files=Files.walk(root)){for(Path p:files.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}}
     }

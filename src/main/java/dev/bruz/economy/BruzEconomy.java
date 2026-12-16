@@ -131,7 +131,7 @@ public final class BruzEconomy {
                 store.checkpoint(false);
         }catch(Exception ex){LOG.error("Clean checkpoint failed. Review journal before trading.",ex);}
     }
-    private void stopped(ServerStoppedEvent event){RecipeRules.clear();Catalogue.active=new Catalogue();store=null;server=null;suppliers.clear();truncated=false;lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;minutes=ticks=activeMinutes=0;root=null;}
+    private void stopped(ServerStoppedEvent event){Admin.invalidate();RecipeRules.clear();Catalogue.active=new Catalogue();store=null;server=null;suppliers.clear();truncated=false;lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;minutes=ticks=activeMinutes=0;root=null;}
     static boolean allowed(ServerPlayer player,ServerLevel level,BlockPos pos){
         if(!factionPresent)return true;
         if(factionPermission==null)return false;
@@ -177,10 +177,12 @@ public final class BruzEconomy {
     private void commands(RegisterCommandsEvent e){
         CommandDispatcher<CommandSourceStack> d=e.getDispatcher();
         d.register(Commands.literal("bruzeconomy").requires(s->s.hasPermission(2))
+            .then(Commands.literal("admin").executes(c->admin(c.getSource(),()->{Admin.open(c.getSource().getPlayerOrException(),"");return 1;})))
             .then(Commands.literal("status").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");var m=store.market;tell(c.getSource(),"Estimated stock "+m.money()+" | issued "+m.issued()+" | burned "+m.burned()+" | reserve "+m.budget()+" | active hour "+m.hour()+" | experimental="+store.config.experimentalTrading()+" | quarantined="+store.quarantined()+" | bank API="+bankReady);return 1;})))
             .then(Commands.literal("reload").executes(c->admin(c.getSource(),()->{
                 Catalogue next=new Catalogue();
                 store=store.reload(next::resolve,Catalogue::tag);
+                Admin.invalidate();
                 Catalogue.active=next;
                 bankReady=BankAdapter.verify();
                 for(ServerPlayer player:server.getPlayerList().getPlayers())

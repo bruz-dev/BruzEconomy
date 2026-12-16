@@ -1,0 +1,291 @@
+package dev.bruz.economy;
+
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.*;
+import net.neoforged.neoforge.network.PacketDistributor;
+import java.util.*;
+import java.util.function.Consumer;
+
+/** The operator's side of the exchange. All mutations are single server-validated edits. */
+final class AdminScreen extends Screen {
+    private static final ResourceLocation ART=ResourceLocation.fromNamespaceAndPath("bruzeconomy","textures/gui/exchange.png");
+    private static final int GOLD=0xfff7cf80,CREAM=0xffffedd0,MUTED=0xffc29b83,INK=0xff43231b;
+    private static final String[] TABS={"Sell","Buy","Recipes","Policy"};
+    private static final String[] FIELDS={"","Sector","Start","Floor","Ceiling","Minutes","Depth","Chunks"};
+    private static final String[] HELP={"","Shared supply or demand shocks","Opening spurs per unit. Changing resets the pool",
+        "Lowest marginal price","Highest marginal price","Minutes per unit per active player","Starting item liquidity • 32 to 1,000,000","Territory size • 0 to 25"};
+    private static final String[] LABELS={"Trading","Daily issuance","Virtual fee","Daily cost","Trial minutes","Probe step",
+        "Short min hours","Short max hours","Short strength","Long min hours","Long max hours","Long strength","Stock estimate"};
+    private static final String[] HINTS={"Allow players to trade","Spurs per active player-day • 1 to 1,000,000","Share of volume • 0 to 1",
+        "Share of capital • 0 to 1","Active minutes • 1 to 10,080","Log step • 0 to 0.3","2 to 48 hours","2 to 48 hours",
+        "0 to 0.5","48 to 2,160 hours","48 to 2,160 hours","0 to 0.6","Ledger correction only. No bank transfer"};
+    private enum Mode { LIST, PICK, POOL, FIELD, RULE, REMOVE, CUSTOM }
+    private record Entry(String key,ItemStack icon,String name){}
+    private record Hit(int x,int y,int w,int h,Runnable action){
+        boolean contains(int u,int v){return u>=x&&v>=y&&u<x+w&&v<y+h;}
+    }
+    private final List<Hit> hits=new ArrayList<>();
+    private List<Entry> entries=List.of(),filtered=List.of();
+    private Admin.Panel panel;
+    private Mode mode=Mode.LIST;
+    private int left,top,tab,page,part,mx,my;
+    private boolean busy,outputs;
+    private String key="",query="",notice="",value="",previous="";
+    private String[] draft;
+    private List<Component> tip;
+    AdminScreen(Admin.Panel data){super(Component.literal("Exchange desk"));panel=data;}
+    void update(Admin.Panel data){
+        panel=data;busy=false;
+        if(data.notice().equals("Saved")||data.notice().equals("Recipes updated"))browse(tab);
+        notice=data.notice();
+    }
+    @Override public boolean isPauseScreen(){return false;}
+    @Override protected void init(){left=(width-208)/2;top=(height-160)/2;layout();}
+    private void browse(int next){
+        tab=next;page=0;query="";notice="";mode=Mode.LIST;layout();
+    }
+    private void back(){
+        if(mode==Mode.LIST){onClose();return;}
+        if(mode==Mode.REMOVE){mode=Mode.POOL;layout();return;}
+        if(mode==Mode.FIELD&&key.startsWith("rate.")){key="good."+key.substring(5);mode=Mode.POOL;layout();return;}
+        browse(tab);
+    }
+    private void send(String name,String data){
+        if(busy)return;
+        busy=true;notice="Saving…";
+        PacketDistributor.sendToServer(new Admin.Edit(panel.token(),name,data));
+    }
+    private void input(int x,int y,int w,int length,String title,String initial,Consumer<String> setter){
+        EditBox box=new EditBox(font,left+x,top+y,w,11,Component.literal(title));
+        box.setBordered(false);box.setTextColor(CREAM);box.setMaxLength(length);
+        box.setHint(Component.literal(title));box.setValue(initial);box.setCursorPosition(0);box.setHighlightPos(0);
+        box.setResponder(setter);addRenderableWidget(box);
+    }
+    private void layout(){
+        clearWidgets();setFocused(null);hits.clear();
+        if(mode==Mode.PICK||mode==Mode.LIST&&tab!=3){
+            entries=buildEntries();filter();
+            input(26,138,86,128,"Search",query,s->{query=s;page=0;filter();});
+        }else if(mode==Mode.POOL){
+            for(int i=0;i<4;i++){
+                int index=part==0?new int[]{2,3,4,6}[i]:new int[]{1,5,7,0}[i];
+                if(index>0)input(20+92*(i%2),65+40*(i/2),75,index==1?32:22,FIELDS[index],draft[index],s->draft[index]=s.strip());
+            }
+        }else if(mode==Mode.FIELD&&!key.equals("experimentalTrading")||mode==Mode.CUSTOM)
+            input(24,82,160,mode==Mode.CUSTOM?150:28,mode==Mode.CUSTOM?"namespace:path":"Value",value,s->value=s.strip());
+    }
+    private void filter(){
+        String term=query.toLowerCase(Locale.ROOT).strip();
+        filtered=entries.stream().filter(e->term.isEmpty()||(e.key+" "+e.name).toLowerCase(Locale.ROOT).contains(term)).toList();
+    }
+    private static Entry entry(String key,ItemStack stack){
+        return new Entry(key,stack.isEmpty()?new ItemStack(Items.PAPER):stack,
+            stack.isEmpty()?key.substring(key.indexOf('.')+1):stack.getHoverName().getString());
+    }
+    private List<Entry> buildEntries(){
+        List<Entry> list=new ArrayList<>();
+        if(mode==Mode.PICK&&tab==2&&!outputs){
+            if(minecraft.level!=null)for(var recipe:minecraft.level.getRecipeManager().getRecipes()){
+                String id="id:"+recipe.id();
+                if(id.length()>180||panel.values().containsKey(id))continue;
+                ItemStack result;
+                try{result=recipe.value().getResultItem(minecraft.level.registryAccess());}
+                catch(RuntimeException e){result=ItemStack.EMPTY;}
+                list.add(entry(id,result));
+            }
+        }else if(mode==Mode.PICK){
+            for(Item item:BuiltInRegistries.ITEM){
+                String id=BuiltInRegistries.ITEM.getKey(item).toString();
+                if(item==Items.AIR||item==BruzEconomy.VENDOR_ITEM.get()||id.length()>128)continue;
+                String k=(tab==2?"out:":"good.")+id;
+                if(panel.values().containsKey(k)||tab!=2&&id.startsWith("numismatics:"))continue;
+                if(tab==0&&(item.getDefaultInstance().getMaxStackSize()<2||id.startsWith("bruz")||id.startsWith("tacz:")))continue;
+                list.add(entry(k,item.getDefaultInstance()));
+            }
+        }else for(var pair:panel.values().entrySet()){
+            String k=pair.getKey();
+            if(tab==2){
+                if(!(k.startsWith("id:")||k.startsWith("out:"))||k.equals("out:bruzeconomy:vendor"))continue;
+                list.add(entry(k,k.startsWith("out:")?new ItemStack(BruzEconomy.item(k.substring(4))):ItemStack.EMPTY));
+            }else if((k.startsWith("good.")||k.startsWith("tag."))&&pair.getValue().startsWith(tab==0?"VENDOR_BUYS,":"VENDOR_SELLS,")){
+                list.add(entry(k,k.startsWith("tag.")?new ItemStack(Items.NAME_TAG):new ItemStack(BruzEconomy.item(k.substring(5)))));
+            }
+        }
+        list.sort(Comparator.comparing(Entry::name,String.CASE_INSENSITIVE_ORDER).thenComparing(Entry::key));
+        return list;
+    }
+    private void select(String k){
+        key=k;notice="";
+        if(tab==2)mode=Mode.RULE;
+        else{
+            draft=panel.values().getOrDefault(k,tab==0?"VENDOR_BUYS,general,1,0.1,10,60,256,0":"VENDOR_SELLS,general,16,1,80,144,256,0").split(",",-1);
+            part=0;mode=Mode.POOL;
+        }
+        layout();
+    }
+    private void field(String k){
+        key=k;previous=value=panel.values().get(k);mode=Mode.FIELD;notice="";layout();
+    }
+    private void art(GuiGraphics g,int x,int y,int u,int v,int w,int h){g.blit(ART,x,y,u,v,w,h,512,256);}
+    private String fit(String s,int w){return font.width(s)>w?font.plainSubstrByWidth(s,w-6)+"..":s;}
+    private void draw(GuiGraphics g,String s,int x,int y,int color){g.drawString(font,s,x,y,color,false);}
+    private void center(GuiGraphics g,String s,int x,int y,int color){draw(g,s,x-font.width(s)/2,y,color);}
+    private boolean hot(int x,int y,int w,int h){return mx>=x&&my>=y&&mx<x+w&&my<y+h;}
+    private void hint(String... lines){tip=Arrays.stream(lines).<Component>map(Component::literal).toList();}
+    private void button(GuiGraphics g,int x,int y,int w,String s,boolean gold,Runnable action){
+        hits.add(new Hit(x,y,w,16,action));
+        int u=gold?312:287;
+        art(g,x,y,u,94,4,16);
+        for(int dx=4;dx<w-4;dx++)art(g,x+dx,y,u+6,94,1,16);
+        art(g,x+w-4,y,u+16,94,4,16);
+        if(hot(x,y,w,16))g.fill(x+2,y+2,x+w-2,y+14,0x28ffdd8a);
+        center(g,fit(s,w-5),x+w/2,y+4,gold?INK:CREAM);
+    }
+    private void inset(GuiGraphics g,int x,int y,int w){
+        g.fill(x,y,x+w,y+16,0xff925a32);
+        g.fill(x+1,y+1,x+w-1,y+15,0xff211520);
+    }
+    private int pages(){return tab==3?4:Math.max(1,(filtered.size()+31)/32);}
+    private void flip(int direction){page=Math.clamp(page+direction,0,pages()-1);}
+    private void list(GuiGraphics g){
+        if(mode==Mode.LIST){
+            int x=10;
+            for(int i=0;i<4;i++){
+                int n=i,w=i<2?39:i==2?56:48;
+                button(g,x,27,w,TABS[i],tab==i,()->browse(n));x+=w+2;
+            }
+        }else{
+            button(g,10,27,20,"<",false,this::back);
+            if(tab==2)button(g,32,27,98,outputs?"By output":"By recipe",true,()->{outputs=!outputs;page=0;layout();});
+            else draw(g,"Add to "+TABS[tab],40,31,GOLD);
+            button(g,134,27,63,tab==0?"Item tag":"Enter ID",false,()->{value="";mode=Mode.CUSTOM;layout();});
+        }
+        if(tab==3){
+            for(int i=0;i<4;i++){
+                int n=4*page+i,y=47+20*i;
+                if(n>=LABELS.length)break;
+                String k=n==12?"stock":Admin.POLICY.get(n);
+                String v=panel.values().get(k);
+                if(n==0)v=Boolean.parseBoolean(v)?"Open":"Paused";
+                boolean hover=hot(12,y,184,19);
+                g.fill(12,y,196,y+19,hover?0xff694232:0xff3c282a);
+                draw(g,LABELS[n],18,y+5,CREAM);
+                String show=fit(v,77);draw(g,show,190-font.width(show),y+5,GOLD);
+                if(hover)hint(HINTS[n]);
+                hits.add(new Hit(12,y,184,19,()->field(k)));
+            }
+            draw(g,"Market rules",13,138,MUTED);
+        }else{
+            for(int i=0;i<32;i++){
+                int x=12+23*(i%8),y=46+21*(i/8),n=page*32+i;
+                boolean hover=hot(x,y,22,20)&&n<filtered.size();
+                art(g,x,y,hover?372:348,118,22,20);
+                if(n>=filtered.size())continue;
+                var e=filtered.get(n);
+                g.renderItem(e.icon,x+3,y+2);
+                hits.add(new Hit(x,y,22,20,()->select(e.key)));
+                if(hover){
+                    String rate=panel.values().get("rate."+e.key.substring(e.key.indexOf('.')+1));
+                    hint(e.name,"§7"+e.key,tab==2?(mode==Mode.PICK?"§6Disable":"§aRestore"):
+                        rate==null?"§6Configure":"§6"+String.format(Locale.ROOT,"%.3f spurs",Double.parseDouble(rate)));
+                }
+            }
+            if(filtered.isEmpty())center(g,"No matches",104,83,CREAM);
+            art(g,11,134,348,145,105,16);
+            if(mode==Mode.LIST)button(g,118,134,25,"+",true,()->{mode=Mode.PICK;query="";page=0;outputs=false;notice="";layout();});
+        }
+        if(pages()>1){
+            button(g,145,134,16,"<",false,()->flip(-1));
+            center(g,""+(page+1),170,138,GOLD);
+            if(hot(161,134,19,16))hint((page+1)+" / "+pages());
+            button(g,181,134,16,">",false,()->flip(1));
+        }
+    }
+    private void detail(GuiGraphics g){
+        button(g,10,27,20,"<",false,this::back);
+        String title=mode==Mode.CUSTOM?(tab==0?"Procurement tag":tab==2&&!outputs?"Recipe ID":"Item ID"):
+            mode==Mode.FIELD?(key.equals("stock")?"Stock estimate":key.startsWith("rate.")?"Live price":LABELS[Admin.POLICY.indexOf(key)]):
+            key.substring(key.indexOf('.')+1);
+        draw(g,fit(title,163),34,31,CREAM);
+        if(hot(32,27,165,16))hint(title);
+        if(mode==Mode.POOL){
+            for(int i=0;i<4;i++){
+                int n=part==0?new int[]{2,3,4,6}[i]:new int[]{1,5,7,0}[i];
+                int x=16+92*(i%2),y=50+40*(i/2);
+                if(n==0){
+                    if(panel.values().containsKey(key))button(g,x,101,84,"Remove",false,()->{mode=Mode.REMOVE;layout();});
+                    continue;
+                }
+                draw(g,FIELDS[n],x+2,y,GOLD);
+                inset(g,x,y+11,84);
+                if(hot(x,y,84,11))hint(HELP[n]);
+            }
+            button(g,11,134,57,part==0?"More":"Prices",false,()->{part=1-part;layout();});
+            String rate="rate."+key.substring(5);
+            if(key.startsWith("good.")&&panel.values().containsKey(rate))
+                button(g,70,134,60,"Live rate",false,()->field(rate));
+            button(g,133,134,64,"Save",true,()->send(key,String.join(",",draft)));
+        }else if(mode==Mode.FIELD||mode==Mode.CUSTOM){
+            boolean custom=mode==Mode.CUSTOM;
+            String help=custom?"namespace:path":key.startsWith("rate.")?"Spurs per unit":HINTS[key.equals("stock")?12:Admin.POLICY.indexOf(key)];
+            center(g,fit(help,176),104,58,GOLD);
+            if(hot(15,53,178,17))hint(help);
+            if(!custom&&key.equals("experimentalTrading")){
+                boolean on=Boolean.parseBoolean(value);
+                button(g,53,78,102,on?"Open":"Paused",on,()->value=Boolean.toString(!on));
+            }else inset(g,19,78,170);
+            if(!custom)center(g,fit("Current   "+previous,172),104,109,MUTED);
+            button(g,53,134,102,custom?"Next":key.equals("stock")?"Reconcile":"Save",true,()->{
+                if(value.isEmpty()){notice="Enter a value";return;}
+                if(!custom){send(key,value);return;}
+                ResourceLocation id=ResourceLocation.tryParse(value);
+                if(id==null||id.toString().length()>128){notice="Invalid ID";return;}
+                select((tab==0?"tag.":tab==1?"good.":outputs?"out:":"id:")+id);
+            });
+        }else{
+            boolean remove=mode==Mode.REMOVE,restore=panel.values().containsKey(key);
+            String action=remove?"Remove listing":restore?"Restore":"Disable";
+            center(g,remove?"Remove from "+TABS[tab]+"?":key.startsWith("out:")?"All recipes for output":"One recipe",104,58,GOLD);
+            center(g,fit(key,176),104,80,CREAM);
+            if(hot(12,76,184,20))hint(key);
+            center(g,remove?"Pool will be deleted":"Reloads server data",104,108,MUTED);
+            button(g,53,134,102,action,true,()->send(key,remove?"":restore?"on":"off"));
+        }
+    }
+    @Override public void render(GuiGraphics g,int x,int y,float partial){
+        hits.clear();tip=null;mx=x-left;my=y-top;
+        g.fill(0,0,width,height,0xa0120e15);
+        g.pose().pushPose();g.pose().translate(left,top,0);
+        art(g,0,0,0,0,208,160);
+        draw(g,"Exchange desk",26,12,CREAM);
+        String status=notice.isEmpty()?(mode==Mode.PICK?"New":TABS[tab]):notice;
+        String shortText=fit(status,94);
+        draw(g,shortText,194-font.width(shortText),12,GOLD);
+        if(hot(100,7,96,17))hint(status);
+        if(mode==Mode.LIST||mode==Mode.PICK)list(g);else detail(g);
+        g.pose().popPose();
+        for(var widget:children())if(widget instanceof EditBox box)box.render(g,x,y,partial);
+        if(tip!=null)g.renderComponentTooltip(font,tip,x,y);
+    }
+    @Override public boolean mouseClicked(double x,double y,int button){
+        if(busy)return true;
+        if(super.mouseClicked(x,y,button))return true;
+        setFocused(null);
+        if(button==1){back();return true;}
+        for(var hit:hits)if(hit.contains((int)x-left,(int)y-top)){hit.action.run();return true;}
+        return true;
+    }
+    @Override public boolean mouseScrolled(double x,double y,double dx,double dy){
+        if(!busy&&(mode==Mode.LIST||mode==Mode.PICK)&&dy!=0)flip(dy>0?-1:1);
+        return true;
+    }
+    @Override public boolean keyPressed(int keyCode,int scan,int modifiers){
+        if(keyCode==256){if(busy)onClose();else back();return true;}
+        return super.keyPressed(keyCode,scan,modifiers);
+    }
+}

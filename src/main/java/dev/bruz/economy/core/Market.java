@@ -109,7 +109,7 @@ public final class Market {
     private double carry;
     private boolean opened;
     public Market(Policy p,Collection<Good> goods,long initial,long seed){
-        if(initial<0||initial>MAX_STOCK||goods.isEmpty()||goods.size()>512)throw new IllegalArgumentException("stock/catalogue");
+        if(initial<0||initial>MAX_STOCK||goods.size()>512)throw new IllegalArgumentException("stock/catalogue");
         policy=p;baseline=initial;this.seed=seed;
         for(Good g:goods)if(pools.put(g.id,new Pool(g))!=null)throw new IllegalArgumentException("duplicate "+g.id);
     }
@@ -195,6 +195,14 @@ public final class Market {
     public List<View> views(){
         return pools.values().stream().map(p->new View(p.good.id,p.good.direction,p.good.sector,p.price(),
             quote(p.good.id,MAX_ORDER).accepted,p.volume,p.a,p.b(),p.profit)).toList();
+    }
+    public void setPrice(String id,double price){
+        Pool pool=pools.get(id);
+        if(pool==null||!range(price,pool.good.min,pool.good.max))throw new IllegalArgumentException("Outside price bounds");
+        pool.k=price*pool.a*pool.a;
+        pool.capital=pool.turnover=pool.elapsed=0;
+        pool.firstProfit=pool.probe=pool.profit=0;
+        revision++;
     }
     public Market reconfigure(Policy next,List<Good> goods){
         Market m=new Market(next,goods,0,seed);

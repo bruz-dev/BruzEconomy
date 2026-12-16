@@ -7,6 +7,11 @@ import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 
 @Mod(value=BruzEconomy.ID,dist=Dist.CLIENT)
 public final class ExchangeClient {
+    static void panel(Admin.Panel data){
+        var mc=net.minecraft.client.Minecraft.getInstance();
+        if(mc.screen instanceof AdminScreen screen)screen.update(data);
+        else mc.setScreen(new AdminScreen(data));
+    }
     public ExchangeClient(IEventBus bus){bus.addListener(this::register);}
     private void register(RegisterMenuScreensEvent event){
         event.register(BruzEconomy.VENDOR_MENU.get(),ExchangeScreen::new);

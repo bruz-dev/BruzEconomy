@@ -38,9 +38,23 @@ public final class MarketStore {
         return open(root,exists,tags,this);
     }
     private static MarketStore open(Path root,Predicate<String> exists,Function<String,List<String>> tags,MarketStore prior)throws IOException{
+        return open(root,exists,tags,prior,null);
+    }
+    public Properties settings()throws IOException{
+        Properties copy=new Properties();
+        try(var reader=Files.newBufferedReader(root.resolve("economy.properties"))){copy.load(reader);}
+        return copy;
+    }
+    public MarketStore edit(Properties replacement,Predicate<String> exists,Function<String,List<String>> tags)throws IOException{
+        if(quarantined||inProgress!=null)throw new IOException("Settlement review required");
+        return open(root,exists,tags,this,(Properties)replacement.clone());
+    }
+    private static MarketStore open(Path root,Predicate<String> exists,Function<String,List<String>> tags,
+                                    MarketStore prior,Properties replacement)throws IOException{
         Files.createDirectories(root);Path cfg=root.resolve("economy.properties");
         if(!Files.exists(cfg))atomic(cfg,out->out.write(defaultConfig().getBytes(StandardCharsets.UTF_8)));
         Properties p=new Properties();try(var reader=Files.newBufferedReader(cfg)){p.load(reader);}
+        if(replacement!=null)p=(Properties)replacement.clone();
         boolean legacy=p.containsKey("moneyPerParticipant")&&!p.containsKey("ammFee");
         Market.Policy policy=legacy?new Market.Policy(Math.max(1,(int)Math.round(integer(p,"dailyCap")*.16)),
             Market.DEFAULT.fee(),Market.DEFAULT.cost(),Market.DEFAULT.trialMinutes(),Market.DEFAULT.step()):new Market.Policy(integer(p,"dailyCap"),number(p,"ammFee"),
@@ -91,7 +105,22 @@ public final class MarketStore {
             }
             atomic(cfg,out->converted.store(out,"AMM migration. Original settings retained in pre-amm.properties"));
         }
-        if(prior!=null||legacy||!Files.exists(s))store.save();
+        if(replacement!=null){
+            // Validation and pool migration above are side-effect free.
+            prior.backup();
+            byte[] previous=Files.readAllBytes(cfg);
+            atomic(root.resolve("economy.backup.properties"),out->out.write(previous));
+            try{
+                atomic(cfg,out->replacement.store(out,"Bruz Central Exchange"));
+                store.save();
+            }catch(IOException failure){
+                try{
+                    atomic(cfg,out->out.write(previous));
+                    prior.save();
+                }catch(IOException rollback){prior.quarantine();failure.addSuppressed(rollback);}
+                throw failure;
+            }
+        }else if(prior!=null||legacy||!Files.exists(s))store.save();
         if(prior!=null)store.quarantined=false;return store;
     }
     private static String required(Properties p,String key)throws IOException{String s=p.getProperty(key);if(s==null||s.isBlank())throw new IOException("missing "+key);return s.trim();}
