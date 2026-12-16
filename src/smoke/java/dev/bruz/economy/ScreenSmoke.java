@@ -88,7 +88,9 @@ public final class ScreenSmoke {
         props.forEach((k,v)->settings.put(k.toString(),v.toString()));
         settings.put("stock","12480");
         for(var row:rows)settings.put("rate."+row.id(),Double.toString(row.price()));
-        var desk=new AdminScreen(new Admin.Panel(java.util.UUID.randomUUID(),settings,""));
+        var icons=new java.util.TreeMap<String,ItemStack>();
+        for(var row:rows)icons.put("good."+row.id(),row.icon());
+        var desk=new AdminScreen(new Admin.Panel(java.util.UUID.randomUUID(),settings,icons,""));
         int w=mc.getWindow().getGuiScaledWidth(),h=mc.getWindow().getGuiScaledHeight();
         desk.init(mc,w,h);
         var graphics=event.getGuiGraphics();

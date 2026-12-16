@@ -10,7 +10,7 @@ _Studio render of the shipped meshes and textures. Lighting differs in Minecraft
 
 1. Get the **bruzeconomy-development** artifact from a successful [master build](https://github.com/bruz-dev/BruzEconomy/actions/workflows/build.yml?query=branch%3Amaster). Extract the JAR into the server and client mods folders. Use Java 21, NeoForge 21.1.268, Create 6.0.10 and Create Numismatics 1.1.0+neoforge-mc1.21.1.
 2. Recipe exclusions are built in. When upgrading, remove the old BruzEconomy progression script from the server. Review [pack checks](docs/STATUS.md) and back up the world.
-3. In Creative, find the vendor in Functional Blocks and place it wherever players can interact. Break it in Creative to remove it. Test spawn and faction permissions as a guest.
+3. In Creative, find the vendor and Market Broker in Functional Blocks. Place the vendor wherever players can interact. Break it in Creative to remove it. Test spawn and faction permissions as a guest.
 4. Open either terminal. **Sell** lists goods the exchange accepts. **Buy** lists goods it supplies. Search by name or ID and click the sort button to cycle through name, price and availability. Hover for the current unit price. Sell also shows available demand and your eligible inventory.
 5. At the exchange, select an icon, type a quantity, scroll or use the step buttons (Shift for 16, Ctrl for 64). Max selects available held goods or up to one purchase stack. Review the accepted count and whole-spur total before confirming. Escape returns to browsing.
 

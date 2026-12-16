@@ -67,7 +67,7 @@ final class ExchangeNetwork {
     }
 
     static void register(RegisterPayloadHandlersEvent event) {
-        var registrar=event.registrar("5");
+        var registrar=event.registrar("6");
         Admin.register(registrar);
         registrar.playToServer(Order.TYPE,Order.CODEC,(order,ctx)->{
             if(ctx.player() instanceof ServerPlayer p && p.containerMenu instanceof TerminalMenu.Vendor menu)

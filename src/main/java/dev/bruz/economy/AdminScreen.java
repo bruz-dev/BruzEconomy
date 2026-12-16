@@ -88,6 +88,14 @@ final class AdminScreen extends Screen {
         return new Entry(key,stack.isEmpty()?new ItemStack(Items.PAPER):stack,
             stack.isEmpty()?key.substring(key.indexOf('.')+1):stack.getHoverName().getString());
     }
+    private ItemStack icon(String key){
+        ItemStack stack=panel.icon(key);
+        if(!stack.isEmpty())return stack;
+        if(key.startsWith("tag."))return new ItemStack(Items.NAME_TAG);
+        if(key.startsWith("good."))return new ItemStack(BruzEconomy.item(key.substring(5)));
+        if(key.startsWith("out:"))return new ItemStack(BruzEconomy.item(key.substring(4)));
+        return ItemStack.EMPTY;
+    }
     private List<Entry> buildEntries(){
         List<Entry> list=new ArrayList<>();
         if(mode==Mode.PICK&&tab==2&&!outputs){
@@ -112,9 +120,9 @@ final class AdminScreen extends Screen {
             String k=pair.getKey();
             if(tab==2){
                 if(!(k.startsWith("id:")||k.startsWith("out:"))||k.equals("out:bruzeconomy:vendor"))continue;
-                list.add(entry(k,k.startsWith("out:")?new ItemStack(BruzEconomy.item(k.substring(4))):ItemStack.EMPTY));
+                list.add(entry(k,icon(k)));
             }else if((k.startsWith("good.")||k.startsWith("tag."))&&pair.getValue().startsWith(tab==0?"VENDOR_BUYS,":"VENDOR_SELLS,")){
-                list.add(entry(k,k.startsWith("tag.")?new ItemStack(Items.NAME_TAG):new ItemStack(BruzEconomy.item(k.substring(5)))));
+                list.add(entry(k,icon(k)));
             }
         }
         list.sort(Comparator.comparing(Entry::name,String.CASE_INSENSITIVE_ORDER).thenComparing(Entry::key));
@@ -214,8 +222,8 @@ final class AdminScreen extends Screen {
             mode==Mode.FIELD?(key.equals("stock")?"Stock estimate":key.startsWith("rate.")?"Live price":LABELS[Admin.POLICY.indexOf(key)]):
             key.substring(key.indexOf('.')+1);
         int labelX=34;
-        if((mode==Mode.POOL||mode==Mode.REMOVE)&&key.startsWith("good.")){
-            var stack=BruzEconomy.item(title).getDefaultInstance();
+        if((mode==Mode.POOL||mode==Mode.REMOVE||mode==Mode.RULE)&&!key.isEmpty()){
+            var stack=icon(key);
             if(!stack.isEmpty()){
                 g.renderItem(stack,34,27);
                 title=stack.getHoverName().getString();

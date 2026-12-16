@@ -83,7 +83,10 @@ public final class BruzEconomy {
         }
     });
     private void creative(net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent event){
-        if(event.getTabKey()==CreativeModeTabs.FUNCTIONAL_BLOCKS)event.accept(VENDOR_ITEM.get());
+        if(event.getTabKey()==CreativeModeTabs.FUNCTIONAL_BLOCKS){
+            event.accept(VENDOR_ITEM.get());
+            event.accept(DISPLAY_ITEM.get());
+        }
     }
     private record Sample(Vec3 pos,ResourceLocation dimension){}
     private static final Map<UUID,Sample> lastPositions=new HashMap<>();

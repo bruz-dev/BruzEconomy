@@ -50,7 +50,8 @@ final class Catalogue {
                 .invoke(builder,BruzEconomy.server.registryAccess());
     }
 
+    ItemStack prototype(String key){return items.getOrDefault(key,ItemStack.EMPTY).copy();}
     static ItemStack stack(String key) {
-        return active.items.getOrDefault(key,ItemStack.EMPTY).copy();
+        return active.prototype(key);
     }
 }

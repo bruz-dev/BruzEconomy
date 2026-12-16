@@ -41,7 +41,17 @@ public final class ExchangeSmoke {
             var buffer=new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(),server.registryAccess());
             try{
                 Admin.Panel.CODEC.encode(buffer,panel);
-                test.assertTrue(panel.equals(Admin.Panel.CODEC.decode(buffer)),"settings packet");
+                var decoded=Admin.Panel.CODEC.decode(buffer);
+                test.assertTrue(panel.token().equals(decoded.token())&&panel.values().equals(decoded.values())&&panel.notice().equals(decoded.notice())
+                    &&panel.icons().keySet().equals(decoded.icons().keySet()),"settings packet");
+                for(String key:panel.icons().keySet())
+                    test.assertTrue(ItemStack.isSameItemSameComponents(panel.icon(key),decoded.icon(key))&&panel.icon(key).getCount()==decoded.icon(key).getCount(),"icon packet "+key);
+                test.assertTrue(decoded.icon("good.bruzeconomy:market_display").is(BruzEconomy.DISPLAY_ITEM.get()),"broker admin icon");
+                for(String id:java.util.List.of("tacz:glock_17","tacz:ak47")){
+                    var stack=Catalogue.stack(id);
+                    if(!stack.isEmpty())
+                        test.assertTrue(ItemStack.isSameItemSameComponents(stack,decoded.icon("good."+id)),"variant admin icon "+id);
+                }
                 var order=new ExchangeNetwork.Order(1,UUID.randomUUID(),2,"minecraft:iron_ingot",2,true,true);
                 ExchangeNetwork.Order.CODEC.encode(buffer,order);
                 test.assertTrue(order.equals(ExchangeNetwork.Order.CODEC.decode(buffer)),"payout order packet");
