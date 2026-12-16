@@ -2,9 +2,39 @@ package dev.bruz.economy.core;
 import java.nio.file.*;
 import java.util.*;
 public final class StoreTest {
+    static void upgrade(Path root)throws Exception{
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("economy.properties"),"""
+            experimentalTrading=true
+            baseline=0
+            dailyCap=240
+            ammFee=0.02
+            good.test\\:ore=VENDOR_BUYS,metals,2,1,4,60,256,0
+            """);
+        var good=new Market.Good("test:ore",Market.Direction.VENDOR_BUYS,"metals",2,1,4,60,256,0);
+        try(var out=new java.io.DataOutputStream(Files.newOutputStream(root.resolve("market.bin")))){
+            out.writeInt(5);
+            out.writeUTF("Policy[dailyCap=240, fee=0.02, cost=1.0E-4, trialMinutes=360, step=0.08]");
+            for(long v:new long[]{9,10,120,12,90,30})out.writeLong(v);
+            out.writeDouble(2);out.writeDouble(240);
+            out.writeInt(1);out.writeUTF(good.toString());
+            for(double v:new double[]{256,2,0,0,0,0,7.25})out.writeDouble(v);
+            out.writeLong(19);out.writeLong(90);out.writeInt(0);out.writeLong(12);
+        }
+        Files.writeString(root.resolve("pending.log"),"PREPARED");
+        try{MarketStore.open(root,x->true);throw new AssertionError("pending upgrade");}
+        catch(java.io.IOException expected){}
+        Files.delete(root.resolve("pending.log"));
+        MarketStore.open(root,x->true);
+        var m=MarketStore.open(root,x->true).market;
+        if(!Files.exists(root.resolve("pre-discovery.bin"))||m.playerHours()!=4||m.hour()!=2||
+            m.views().getFirst().currency()!=7.25||m.views().getFirst().volume()!=19||m.money()!=70||
+            m.burned()!=30||m.issued()!=90)throw new AssertionError("schema 5 upgrade");
+    }
     public static void main(String[] args)throws Exception{
         Path root=Files.createTempDirectory("bruz-test-");
         try{
+            upgrade(root.resolve("old"));
             var s=MarketStore.open(root,id->true);if(!s.canTrade()||s.quarantined())throw new AssertionError("fresh world readiness");
             var cfg=root.resolve("economy.properties");
             s.save();
@@ -36,11 +66,11 @@ public final class StoreTest {
             catch(IllegalArgumentException expected){}
             if(!restarted.settings().getProperty("dailyCap").equals("300"))throw new AssertionError("failed edit persisted");
             edit.setProperty("dailyCap","120");
-            edit.setProperty("good.minecraft:apple","VENDOR_BUYS,food,2,1,4,2,128,0");
+            edit.setProperty("good.minecraft:apple","VENDOR_BUYS,food");
             var changed=restarted.edit(edit,x->true,k->List.of("minecraft:beetroot"));
-            changed.market.setPrice("minecraft:apple",3);changed.save();
+            changed.market.setPrice("bruzeconomy:market_display",55);changed.save();
             changed=MarketStore.open(root,x->true,k->List.of("minecraft:beetroot"));
-            if(changed.market.views().stream().noneMatch(v->v.id().equals("minecraft:apple"))||changed.market.referencePrice("minecraft:apple")!=3||changed.market.issued()!=q.total())throw new AssertionError("edit restart");
+            if(changed.market.views().stream().noneMatch(v->v.id().equals("minecraft:apple"))||changed.market.referencePrice("bruzeconomy:market_display")!=55||changed.market.issued()!=q.total())throw new AssertionError("edit restart");
             edit.remove("good.minecraft:apple");
             if(changed.edit(edit,x->true,k->List.of("minecraft:beetroot")).market.views().stream().anyMatch(v->v.id().equals("minecraft:apple")))throw new AssertionError("remove");
             System.out.println("PASS: store, prepare/restart, applied/restart, checkpoint and backup");

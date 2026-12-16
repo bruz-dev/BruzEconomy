@@ -13,8 +13,8 @@ import java.io.IOException;
 import java.util.*;
 
 final class Admin {
-    static final List<String> POLICY=List.of("experimentalTrading","dailyCap","ammFee","dailyCost","trialMinutes",
-        "probeStep","shortMinHours","shortMaxHours","shortAmplitude","longMinHours","longMaxHours","longAmplitude");
+    static final List<String> POLICY=List.of("experimentalTrading","dailyCap","memoryMinutes","populationMinutes",
+        "reserveHours","sinkResponse","stockHours");
     private record Session(UUID token,Properties settings,long stock){}
     private static final Map<UUID,Session> sessions=new HashMap<>();
     static void invalidate(){sessions.clear();}
@@ -66,7 +66,7 @@ final class Admin {
             if(POLICY.contains(k)||k.startsWith("good.")||k.startsWith("tag."))values.put(k,props.getProperty(k));
         Map<String,ItemStack> icons=new TreeMap<>();
         for(var v:store.market.views()){
-            values.put("rate."+v.id(),Double.toString(store.market.referencePrice(v.id())));
+            if(v.direction()==Market.Direction.VENDOR_SELLS)values.put("rate."+v.id(),Double.toString(store.market.referencePrice(v.id())));
             String key="good."+v.id();
             if(values.containsKey(key)){
                 var stack=Catalogue.stack(v.id());

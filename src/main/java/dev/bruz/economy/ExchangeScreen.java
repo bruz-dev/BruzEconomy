@@ -70,7 +70,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     }
     private boolean stale(){return menu.board==null || menu.board.frozen() || System.nanoTime()-menu.receivedAt>12_000_000_000L;}
     private boolean busy(){return waiting==menu.board && System.nanoTime()-sent<1_000_000_000L;}
-    private static String decimal(double n){return n==Math.rint(n)?Long.toString(Math.round(n)):String.format(Locale.ROOT,n<.01?"%.4f":"%.2f",n);}
+    private static String decimal(double n){return n>0&&n<.0001?"<0.0001":n==Math.rint(n)?Long.toString(Math.round(n)):String.format(Locale.ROOT,n<.01?"%.4f":"%.2f",n);}
     private static String name(Row r){return r.icon().getHoverName().getString();}
     private static String time(Board b){return DateTimeFormatter.ofPattern("HH:mm:ss").format(Instant.ofEpochMilli(b.timestamp()).atZone(ZoneId.systemDefault()));}
     private int held(Row r) {
@@ -133,7 +133,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         lines.add(Component.literal("§6"+decimal(row.price())+" §espurs / unit"));
         if(row.sell()){
             if(row.remaining()==0)lines.add(Component.literal("§cDemand unavailable"));
-            else lines.add(Component.literal("§7Final payout depends on quantity"));
+            else lines.add(Component.literal("§7Unit price falls as you sell"));
             lines.add(Component.literal("§7In inventory  §b"+String.format(Locale.ROOT,"%,d",held(row))));
         }
         tooltip=lines;

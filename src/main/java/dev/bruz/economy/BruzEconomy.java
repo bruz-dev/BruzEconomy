@@ -91,7 +91,7 @@ public final class BruzEconomy {
     private record Sample(Vec3 pos,ResourceLocation dimension){}
     private static final Map<UUID,Sample> lastPositions=new HashMap<>();
     private static final Map<UUID,Integer> lastActions=new HashMap<>();
-    private static int minutes,ticks,activeSeconds;
+    private static int windows,ticks,activeSeconds;
     private static boolean bankReady;
     private static final Map<UUID,Long> suppliers=new HashMap<>();
     private static boolean truncated;
@@ -134,7 +134,7 @@ public final class BruzEconomy {
                 store.checkpoint(false);
         }catch(Exception ex){LOG.error("Clean checkpoint failed. Review journal before trading.",ex);}
     }
-    private void stopped(ServerStoppedEvent event){Admin.invalidate();RecipeRules.clear();Catalogue.active=new Catalogue();store=null;server=null;suppliers.clear();truncated=false;lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;minutes=ticks=activeSeconds=0;root=null;}
+    private void stopped(ServerStoppedEvent event){Admin.invalidate();RecipeRules.clear();Catalogue.active=new Catalogue();store=null;server=null;suppliers.clear();truncated=false;lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;windows=ticks=activeSeconds=0;root=null;}
     static boolean allowed(ServerPlayer player,ServerLevel level,BlockPos pos){
         if(!factionPresent)return true;
         if(factionPermission==null)return false;
@@ -149,7 +149,7 @@ public final class BruzEconomy {
     static boolean trading(ServerPlayer p){return store!=null&&store.canTrade()&&bankReady&&!p.isCreative()&&BankAdapter.starterZero();}
     private void tick(ServerTickEvent.Post event){
         if(store==null||store.quarantined())return;
-        // Sample once per second; aggregate eligible player-seconds each minute.
+        // Sample once per second; aggregate eligible player-seconds every 15 seconds.
         if(++ticks%20!=0)return;
         var seen=new HashSet<UUID>();int now=server.getTickCount();
         for(ServerPlayer p:server.getPlayerList().getPlayers()){
@@ -161,12 +161,12 @@ public final class BruzEconomy {
             if(action!=null&&now-action<=1200&&now-action>=0)activeSeconds++;
         }
         lastPositions.keySet().retainAll(seen);lastActions.keySet().retainAll(seen);
-        if(ticks<1200)return;
-        ticks=0;minutes++;
-        double activeMinutes=activeSeconds/60.0;activeSeconds=0;
+        if(ticks<300)return;
+        ticks=0;windows++;
+        int measured=activeSeconds;activeSeconds=0;
         try{
-            store.market.tickMinute(activeMinutes);
-            if(minutes>=5){minutes=0;store.save();}
+            store.market.tickQuarter(measured);
+            if(windows>=20){windows=0;store.save();}
         }catch(Exception ex){store.quarantine();LOG.error("Market tick failed",ex);}
     }
     private void interaction(PlayerInteractEvent.RightClickBlock e){if(e.getEntity() instanceof ServerPlayer p&&!(p instanceof FakePlayer)&&server!=null)lastActions.put(p.getUUID(),server.getTickCount());}
@@ -187,7 +187,7 @@ public final class BruzEconomy {
         CommandDispatcher<CommandSourceStack> d=e.getDispatcher();
         d.register(Commands.literal("bruzeconomy").requires(s->s.hasPermission(2))
             .then(Commands.literal("admin").executes(c->admin(c.getSource(),()->{Admin.open(c.getSource().getPlayerOrException(),"");return 1;})))
-            .then(Commands.literal("status").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");var m=store.market;tell(c.getSource(),"Estimated stock "+m.money()+" | issued "+m.issued()+" | burned "+m.burned()+" | procurement reserve "+m.budget()+" | active player-hours "+String.format(Locale.ROOT,"%.2f",m.playerHours())+" | experimental="+store.config.experimentalTrading()+" | quarantined="+store.quarantined()+" | bank API="+bankReady);return 1;})))
+            .then(Commands.literal("status").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");var m=store.market;tell(c.getSource(),"Estimated stock "+m.money()+" | issued "+m.issued()+" | burned "+m.burned()+" | procurement reserve "+m.budget()+" | active player-hours "+String.format(Locale.ROOT,"%.2f",m.playerHours())+" | spending target "+Math.round(100*m.spendingFraction())+"% | experimental="+store.config.experimentalTrading()+" | quarantined="+store.quarantined()+" | bank API="+bankReady);return 1;})))
             .then(Commands.literal("reload").executes(c->admin(c.getSource(),()->{
                 Catalogue next=new Catalogue();
                 store=store.reload(next::resolve,Catalogue::tag);
@@ -203,8 +203,9 @@ public final class BruzEconomy {
                 var m=store.market;
                 tell(c.getSource(),"Session supplier HHI "+concentration());
                 for(var v:m.views())tell(c.getSource(),String.format(Locale.ROOT,
-                    "%s %.6f spurs | %d traded | depth %.2f | %s %.2f",
-                    v.id(),v.marginal(),v.volume(),v.items(),
+                    "%s %.6f spurs | %d traded | %s %.2f | %s %.2f",
+                    v.id(),v.marginal(),v.volume(),
+                    v.direction()==Market.Direction.VENDOR_BUYS?String.format(Locale.ROOT,"target %.3f/h | recent units",v.hourlyDemand()):"depth",v.items(),
                     v.direction()==Market.Direction.VENDOR_BUYS?"procurement reserve":"virtual capital",v.currency()));
                 return 1;
             })))

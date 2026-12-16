@@ -14,20 +14,22 @@ _Studio render of the shipped meshes and textures. Lighting differs in Minecraft
 4. Open either terminal. **Sell** lists goods the exchange accepts. **Buy** lists goods it supplies. Search by name or ID and sort by name or price. Hover for the current unit price. Sell shows your eligible inventory and whether the Exchange has payable demand.
 5. At the exchange, select an icon, type a quantity, scroll or use the step buttons (Shift for 16, Ctrl for 64). Max selects available held goods or up to one purchase stack. Review the accepted count and whole-spur total before confirming. Escape returns to browsing.
 
-Small claims start at a reference price of 16 spurs (one sprocket), large claims at 480. Procurement is funded by actual non-AFK player time: dailyCap is the total spurs per 24 active player-hours, divided equally among procurement sectors and then their goods. Unspent reserves buffer future demand. Low reserves reduce actual prices below reference floors; depleted reserves cannot pay. Orders use server-calculated marginal quotes, rounded down for player sales and up for purchases, with stale quotes rejected. Exclusive goods retain independent exponential pricing. See [administration](docs/ADMIN.md) for migration and tuning.
+The Exchange earns 10 spurs of purchasing authority per active player-hour by default. Each sector gets an equal share, then splits it among its listed resources. **Resource prices update after each sale and every 15 seconds of active play** at 20 TPS. The server prices the full quantity against recent supply and available credit. Only completed sales issue currency.
+
+Small claims start at 16 spurs and large claims at 480. Buying exclusive goods removes spurs. If the estimated money supply grows too large for the active population, the Exchange gradually lowers its spending target. See [market controls](docs/ADMIN.md#market-controls) and [stress tests](docs/SIMULATION.md).
 
 Personal Numismatics accounts settle in spurs by default. On the exchange Sell tab or sale confirmation, toggle Bank / Inventory to receive physical coins instead. Inventory payouts use exact denominations and require room after the sold items are removed. Purchases still debit the bank. Keep all six starter denominations at zero. The exchange never reads a card or takes payment coins from the hotbar. The broker is sold under **Buy** and retains the registry ID `bruzeconomy:market_display`.
 
 ## Operators
 
-Run `/bruzeconomy admin` (permission level 2) to manage the catalogue, live rates, disabled recipes and global policy. Changes persist per world. Recipe changes trigger a server data reload. See the [desk guide](docs/ADMIN.md#exchange-desk).
+Run `/bruzeconomy admin` (permission level 2) to manage the catalogue, exclusive prices, disabled recipes and global policy. Changes persist per world. Recipe changes trigger a server data reload. See the [desk guide](docs/ADMIN.md#exchange-desk).
 
 ## Develop
 
 | Command | Purpose |
 | --- | --- |
 | `bash scripts/core-test.sh` | Java 21 accounting, policy and journal tests |
-| `bash scripts/core-test.sh simulate` | Ten 90-day economic scenarios |
+| `bash scripts/core-test.sh simulate` | Twenty 90-day economic scenarios |
 | `gradle clean build` | Gradle 9.2.1 release JAR under build/libs |
 | `gradle -Psmoke runGameTestServer` | Disposable NeoForge server test |
 | `gradle -Psmoke runClient` | Disposable model and screen check, exits automatically |

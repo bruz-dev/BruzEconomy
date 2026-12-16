@@ -43,7 +43,15 @@ public final class MarketStore {
     public Properties settings()throws IOException{
         Properties copy=new Properties();
         try(var reader=Files.newBufferedReader(root.resolve("economy.properties"))){copy.load(reader);}
+        defaults(copy);
         return copy;
+    }
+    private static void defaults(Properties p){
+        p.putIfAbsent("memoryMinutes",Integer.toString(Market.DEFAULT.memoryMinutes()));
+        p.putIfAbsent("populationMinutes",Integer.toString(Market.DEFAULT.populationMinutes()));
+        p.putIfAbsent("reserveHours",Integer.toString(Market.DEFAULT.reserveHours()));
+        p.putIfAbsent("stockHours",Integer.toString(Market.DEFAULT.stockHours()));
+        p.putIfAbsent("sinkResponse",Double.toString(Market.DEFAULT.sinkResponse()));
     }
     public MarketStore edit(Properties replacement,Predicate<String> exists,Function<String,List<String>> tags)throws IOException{
         if(quarantined||inProgress!=null)throw new IOException("Settlement review required");
@@ -56,9 +64,10 @@ public final class MarketStore {
         Properties p=new Properties();try(var reader=Files.newBufferedReader(cfg)){p.load(reader);}
         if(replacement!=null)p=(Properties)replacement.clone();
         boolean legacy=p.containsKey("moneyPerParticipant")&&!p.containsKey("ammFee");
-        Market.Policy policy=legacy?new Market.Policy(Math.max(1,(int)Math.round(integer(p,"dailyCap")*.16)),
-            Market.DEFAULT.fee(),Market.DEFAULT.cost(),Market.DEFAULT.trialMinutes(),Market.DEFAULT.step()):new Market.Policy(integer(p,"dailyCap"),number(p,"ammFee"),
-            number(p,"dailyCost"),integer(p,"trialMinutes"),number(p,"probeStep"));
+        defaults(p);
+        int cap=integer(p,"dailyCap");
+        Market.Policy policy=new Market.Policy(legacy?Math.max(1,(int)Math.round(cap*.16)):cap,
+            integer(p,"memoryMinutes"),integer(p,"reserveHours"),integer(p,"populationMinutes"),number(p,"sinkResponse"),integer(p,"stockHours"));
         long baseline=Long.parseLong(required(p,"baseline"));boolean enabled=bool(required(p,"experimentalTrading"));
         if(baseline<0||baseline>Market.MAX_STOCK)throw new IOException("baseline out of range");
         Set<String> originalKeys=Set.copyOf(p.stringPropertyNames());
@@ -84,6 +93,13 @@ public final class MarketStore {
             int schema;
             try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){schema=in.readInt();}
             try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){m=Market.read(in,policy,goods);if(in.read()!=-1)throw new IOException("trailing state bytes");}
+            if(schema<6){
+                if(Files.exists(root.resolve("pending.log"))&&Files.size(root.resolve("pending.log"))>0)
+                    throw new IOException("Resolve pending journal with previous release before upgrading");
+                Path backup=root.resolve("pre-discovery.bin");
+                if(!Files.exists(backup))atomic(backup,out->Files.copy(s,out));
+                upgraded=true;
+            }
             if(schema==4){
                 Path backup=root.resolve("pre-activity-budget.bin");
                 if(!Files.exists(backup))atomic(backup,out->Files.copy(s,out));
@@ -96,10 +112,6 @@ public final class MarketStore {
             }
         }
         else {if(Files.exists(root.resolve("pending.log")))throw new IOException("journal exists without market state");m=new Market(policy,goods,baseline,new SecureRandom().nextLong());}
-        m.configureEvents(new Market.Events(
-            Integer.parseInt(p.getProperty("shortMinHours","2")),Integer.parseInt(p.getProperty("shortMaxHours","12")),
-            Double.parseDouble(p.getProperty("shortAmplitude","0.25")),Integer.parseInt(p.getProperty("longMinHours","72")),
-            Integer.parseInt(p.getProperty("longMaxHours","336")),Double.parseDouble(p.getProperty("longAmplitude","0.4"))));
         MarketStore store=new MarketStore(root,c,m);
         if(legacy){
             if(store.quarantined())throw new IOException("Resolve pending journal with previous release before upgrading");
@@ -143,6 +155,7 @@ public final class MarketStore {
     private static boolean bool(String s)throws IOException{if(!s.equals("true")&&!s.equals("false"))throw new IOException("invalid boolean");return Boolean.parseBoolean(s);}
     private static Market.Good parseGood(String id,String value,boolean legacy)throws IOException{
         String[] x=value.split(",",-1);
+        if(!legacy&&x.length==2&&x[0].equals("VENDOR_BUYS"))return Market.resource(id,x[1]);
         if(x.length!=(legacy?9:8))throw new IOException("bad catalogue row "+id);
         var direction=Market.Direction.valueOf(x[0]);
         double multiplier=legacy?(id.equals("bruzfactions:large_claimblock")?.24:.16):1;
@@ -162,19 +175,16 @@ public final class MarketStore {
             experimentalTrading=true
             baseline=0
             dailyCap=240
-            ammFee=0.02
-            dailyCost=0.0001
-            trialMinutes=360
-            probeStep=0.08
-            shortMinHours=2
-            shortMaxHours=12
-            shortAmplitude=0.25
-            longMinHours=72
-            longMaxHours=336
-            longAmplitude=0.4
-            # direction,sector,initial,min,max,minutesPerEvent,initialDepth,chunkEquivalent
+            memoryMinutes=120
+            populationMinutes=15
+            reserveHours=12
+            sinkResponse=0.35
+            stockHours=72
+            # dailyCap is global spurs per 24 active player-hours.
+            # VENDOR_BUYS,sector (price discovered from completed sales)
+            # VENDOR_SELLS,sector,initial,min,max,minutesPerUnit,depth,chunkEquivalent
             """);
-        for(var g:Market.defaults())b.append("good.").append(g.id().replace(":","\\:")).append('=').append(row(g)).append('\n');
+        for(var g:Market.defaults())b.append("good.").append(g.id().replace(":","\\:")).append('=').append(g.sell()?"VENDOR_BUYS,"+g.sector():row(g)).append('\n');
         return b.toString();
     }
     public boolean quarantined(){return quarantined;}

@@ -19,12 +19,11 @@ final class AdminScreen extends Screen {
     private static final int[][] PAGES={{2,3,4,6},{1,5,7,0}};
     private static final String[] FIELDS={"","Sector","Start","Floor","Ceiling","Minutes","Depth","Chunks"};
     private static final String[] HELP={"","Shared procurement budget category","Opening spurs per unit. Changing resets the pool",
-        "Reference floor; payout can fall lower","Highest reference price","Minutes per unit per active player","Starting price depth • 32 to 1,000,000","Territory size • 0 to 25"};
-    private static final String[] LABELS={"Trading","Demand budget","Exclusive fee","Exclusive cost","Exclusive trial","Exclusive probe",
-        "Short min hours","Short max hours","Short strength","Long min hours","Long max hours","Long strength","Stock estimate"};
-    private static final String[] HINTS={"Allow players to trade","Total spurs per 24 non-AFK player-hours","Share of volume • 0 to 1",
-        "Share of capital • 0 to 1","Active minutes • 1 to 10,080","Log step • 0 to 0.3","2 to 48 hours","2 to 48 hours",
-        "0 to 0.5","48 to 2,160 hours","48 to 2,160 hours","0 to 0.6","Ledger correction only. No bank transfer"};
+        "Minimum purchase price","Highest reference price","Minutes per unit per active player","Starting price depth • 32 to 1,000,000","Territory size • 0 to 25"};
+    private static final String[] LABELS={"Trading","Demand budget","Supply memory","Population avg.",
+        "Reserve hours","Sink response","Stock hours","Stock estimate"};
+    private static final String[] HINTS={"Allow players to trade","Spurs per 24 active player-hours","Active minutes • 5 to 1,440",
+        "Active minutes • 1 to 1,440","Capacity in hours • 1 to 168","Restock sensitivity • 0 to 0.75","Hours per active player • 0 disables","Ledger correction only. No bank transfer"};
     private enum Mode { LIST, PICK, POOL, FIELD, RULE, REMOVE, CUSTOM }
     private record Entry(String key,ItemStack icon,String name){}
     private record Hit(int x,int y,int w,int h,Runnable action){
@@ -74,7 +73,7 @@ final class AdminScreen extends Screen {
             input(26,138,86,128,"Search",query,s->{query=s;page=0;filter();});
         }else if(mode==Mode.POOL){
             for(int i=0;i<4;i++){
-                int index=PAGES[part][i];
+                int index=tab==0?(i==0?1:0):PAGES[part][i];
                 if(index>0)input(20+92*(i%2),65+40*(i/2),75,index==1?32:22,FIELDS[index],draft[index],s->draft[index]=s.strip());
             }
         }else if((mode==Mode.FIELD&&!key.equals("experimentalTrading"))||mode==Mode.CUSTOM)
@@ -132,7 +131,8 @@ final class AdminScreen extends Screen {
         key=k;notice="";
         if(tab==2)mode=Mode.RULE;
         else{
-            draft=panel.values().getOrDefault(k,tab==0?"VENDOR_BUYS,general,1,0.1,10,60,256,0":"VENDOR_SELLS,general,16,1,80,144,256,0").split(",",-1);
+            draft=panel.values().getOrDefault(k,tab==0?"VENDOR_BUYS,general":"VENDOR_SELLS,general,16,1,80,144,256,0").split(",",-1);
+            if(tab==0)draft=Arrays.copyOf(draft,2);
             part=0;mode=Mode.POOL;
         }
         layout();
@@ -160,7 +160,7 @@ final class AdminScreen extends Screen {
         for(int dx=4;dx<w-4;dx++)art(g,x+dx,y,405,118,1,16);
         art(g,x+w-4,y,450,118,4,16);
     }
-    private int pages(){return tab==3?4:Math.max(1,(filtered.size()+31)/32);}
+    private int pages(){return tab==3?(LABELS.length+3)/4:Math.max(1,(filtered.size()+31)/32);}
     private void flip(int direction){page=Math.clamp(page+direction,0,pages()-1);}
     private void list(GuiGraphics g){
         if(mode==Mode.LIST){
@@ -179,7 +179,7 @@ final class AdminScreen extends Screen {
             for(int i=0;i<4;i++){
                 int n=4*page+i,y=47+20*i;
                 if(n>=LABELS.length)break;
-                String k=n==12?"stock":Admin.POLICY.get(n);
+                String k=n==Admin.POLICY.size()?"stock":Admin.POLICY.get(n);
                 String v=panel.values().get(k);
                 if(n==0)v=Boolean.parseBoolean(v)?"Open":"Paused";
                 boolean hover=hot(12,y,184,19);
@@ -234,7 +234,8 @@ final class AdminScreen extends Screen {
         if(hot(32,27,165,16))hint(mode==Mode.POOL?key.substring(key.indexOf('.')+1):title);
         if(mode==Mode.POOL){
             for(int i=0;i<4;i++){
-                int n=PAGES[part][i];
+                if(tab==0&&i>0)break;
+                int n=tab==0?1:PAGES[part][i];
                 int x=16+92*(i%2),y=50+40*(i/2);
                 if(n==0){
                     if(panel.values().containsKey(key))button(g,x,101,84,"Remove",false,()->{mode=Mode.REMOVE;layout();});
@@ -244,14 +245,17 @@ final class AdminScreen extends Screen {
                 inset(g,x,y+11,84);
                 if(hot(x,y,84,11))hint(HELP[n]);
             }
-            button(g,11,134,57,part==0?"More":"Prices",false,()->{part=1-part;layout();});
+            if(tab==0){
+                draw(g,"Automatic pricing",16,89,MUTED);
+                if(panel.values().containsKey(key))button(g,11,134,60,"Remove",false,()->{mode=Mode.REMOVE;layout();});
+            }else button(g,11,134,57,part==0?"More":"Prices",false,()->{part=1-part;layout();});
             String rate="rate."+key.substring(key.indexOf('.')+1);
             if(key.startsWith("good.")&&panel.values().containsKey(rate))
                 button(g,70,134,60,"Ref. rate",false,()->field(rate));
             button(g,133,134,64,"Save",true,()->send(key,String.join(",",draft)));
         }else if(mode==Mode.FIELD||mode==Mode.CUSTOM){
             boolean custom=mode==Mode.CUSTOM;
-            String help=custom?"namespace:path":key.startsWith("rate.")?"Spurs per unit":HINTS[key.equals("stock")?12:Admin.POLICY.indexOf(key)];
+            String help=custom?"namespace:path":key.startsWith("rate.")?"Spurs per unit":HINTS[key.equals("stock")?Admin.POLICY.size():Admin.POLICY.indexOf(key)];
             center(g,fit(help,176),104,58,GOLD);
             if(hot(15,53,178,17))hint(help);
             if(!custom&&key.equals("experimentalTrading")){
