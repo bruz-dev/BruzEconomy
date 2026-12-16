@@ -104,6 +104,7 @@ public final class BruzEconomy {
     public BruzEconomy(IEventBus bus){
         BLOCKS.register(bus);ITEMS.register(bus);bus.addListener(this::creative);MENUS.register(bus);bus.addListener(ExchangeNetwork::register);
         var events=NeoForge.EVENT_BUS;
+        events.addListener(RecipeRules::start);events.addListener(RecipeRules::onReload);
         events.addListener(this::start);events.addListener(this::stop);events.addListener(this::stopped);
         events.addListener(this::tick);events.addListener(this::commands);events.addListener(this::breakBlock);
         events.addListener(this::placeBlock);events.addListener(this::explosion);events.addListener(this::interaction);
@@ -130,7 +131,7 @@ public final class BruzEconomy {
                 store.checkpoint(false);
         }catch(Exception ex){LOG.error("Clean checkpoint failed. Review journal before trading.",ex);}
     }
-    private void stopped(ServerStoppedEvent event){Catalogue.active=new Catalogue();store=null;server=null;suppliers.clear();truncated=false;lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;minutes=ticks=activeMinutes=0;root=null;}
+    private void stopped(ServerStoppedEvent event){RecipeRules.clear();Catalogue.active=new Catalogue();store=null;server=null;suppliers.clear();truncated=false;lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;minutes=ticks=activeMinutes=0;root=null;}
     static boolean allowed(ServerPlayer player,ServerLevel level,BlockPos pos){
         if(!factionPresent)return true;
         if(factionPermission==null)return false;

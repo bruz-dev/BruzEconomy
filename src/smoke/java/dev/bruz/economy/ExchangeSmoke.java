@@ -34,6 +34,16 @@ public final class ExchangeSmoke {
         test.assertTrue(!BruzEconomy.VENDOR_MENU.get().equals(BruzEconomy.DISPLAY_MENU.get()),"shared menu");
         try{
             trade(test);
+            var server=test.getLevel().getServer();
+            var manager=server.getRecipeManager();
+            var original=java.util.List.copyOf(manager.getRecipes());
+            try{
+                RecipeRules.filter(manager,server.registryAccess(),java.util.Set.of("out:minecraft:stick"));
+                test.assertTrue(manager.getRecipes().size()<original.size(),"output rule failed");
+                manager.replaceRecipes(original);
+                RecipeRules.filter(manager,server.registryAccess(),java.util.Set.of("id:"+original.getFirst().id()));
+                test.assertTrue(manager.getRecipes().size()==original.size()-1,"ID rule failed");
+            }finally{manager.replaceRecipes(original);}
         }catch(Exception failure){
             throw new IllegalStateException("Settlement smoke test",failure);
         }

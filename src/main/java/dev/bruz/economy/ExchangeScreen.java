@@ -172,7 +172,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         art(g,76,75,398,118,56,16);
         control(g,135,75,20,"+",false,x,y);
         control(g,159,75,34,"Max",false,x,y);
-        if(over(x,y,53,75,103,16))tip("Type a quantity or use ±","Shift ±16  ·  Ctrl ±64");
+        if(over(x,y,53,75,103,16))tip("Type, scroll or use ±","Shift ±16  ·  Ctrl ±64");
         boolean ready=quoted(b)&&!busy()&&!stale()&&b.funds()>=0;
         boolean can=ready&&b.accepted()>0&&(r.sell()?held(r)>=b.accepted():b.funds()>=b.total());
         String note=stale()?"Stale":b.funds()<0?"Trading paused":quantity==0?"Enter quantity":
@@ -235,7 +235,13 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy){
+        if(dy==0)return false;
         if(selected.isEmpty())flip(dy>0?-1:1);
+        else {
+            int step=hasControlDown()?64:hasShiftDown()?16:1;
+            int ticks=(int)Math.clamp(Math.round(Math.abs(dy)),1,Market.MAX_ORDER);
+            amount.setValue(Integer.toString(Math.clamp(quantity+(dy>0?step:-step)*ticks,1,Market.MAX_ORDER)));
+        }
         return true;
     }
     @Override public boolean keyPressed(int key,int scan,int mods){
