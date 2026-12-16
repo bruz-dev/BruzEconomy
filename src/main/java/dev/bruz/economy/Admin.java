@@ -46,6 +46,9 @@ final class Admin {
     }
     static void open(ServerPlayer player,String notice)throws IOException{
         if(!player.hasPermissions(2))return;
+        PacketDistributor.sendToPlayer(player,snapshot(player.getUUID(),notice));
+    }
+    static Panel snapshot(UUID player,String notice)throws IOException{
         var store=BruzEconomy.store;
         if(store==null)throw new IOException("Exchange unavailable");
         Properties props=store.settings();
@@ -56,8 +59,8 @@ final class Admin {
         for(String key:RecipeRules.entries())values.put(key,"off");
         values.put("stock",Long.toString(store.market.money()));
         UUID token=UUID.randomUUID();
-        sessions.put(player.getUUID(),new Session(token,props,store.market.money()));
-        PacketDistributor.sendToPlayer(player,new Panel(token,values,notice));
+        sessions.put(player,new Session(token,props,store.market.money()));
+        return new Panel(token,values,notice);
     }
     private static void respond(ServerPlayer p,String message){
         try{open(p,message);}catch(Exception e){BruzEconomy.LOG.error("Cannot open operator desk",e);}
@@ -70,7 +73,7 @@ final class Admin {
         if(!p.hasPermissions(2))return;
         Session session=sessions.get(p.getUUID());
         if(session==null||!session.token.equals(edit.token)){
-            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("Settings changed. Reopen /bruzeconomy admin"));
+            respond(p,"Settings changed");
             return;
         }
         sessions.remove(p.getUUID());
@@ -81,6 +84,7 @@ final class Admin {
             Properties props=store.settings();
             if(!props.equals(session.settings))throw new IllegalArgumentException("Settings changed");
             if(key.startsWith("id:")||key.startsWith("out:")){
+                if(!value.equals("on")&&!value.equals("off"))throw new IllegalArgumentException("Invalid rule state");
                 RecipeRules.change(BruzEconomy.server,key,value.equals("off"),ok->{
                     if(BruzEconomy.server.getPlayerList().getPlayer(p.getUUID())==p)
                         respond(p,ok?"Recipes updated":"Reload failed");
@@ -90,11 +94,16 @@ final class Admin {
                 return;
             }
             if(key.equals("stock")||key.startsWith("rate.")){
-                store.backup();
                 if(key.equals("stock")){
                     if(session.stock!=store.market.money())throw new IllegalArgumentException("Stock changed");
-                    store.market.reconcile(Long.parseLong(value));
-                }else store.market.setPrice(key.substring(5),Double.parseDouble(value));
+                    long estimate=Long.parseLong(value);
+                    store.backup();
+                    store.market.reconcile(estimate);
+                }else{
+                    double rate=Double.parseDouble(value);
+                    store.backup();
+                    store.market.setPrice(key.substring(5),rate);
+                }
                 store.save();
             }else{
                 if(POLICY.contains(key)){

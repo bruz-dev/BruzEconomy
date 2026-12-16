@@ -8,14 +8,28 @@ New files enable personal account trading. Existing settings, including the old 
 
 For an existing currency supply, keep the vendor closed until the baseline is reconciled. Count standard bank balances once, add verified cash and other stores, adjust for known losses, then use the stock command. The exchange estimates circulating money from this baseline plus its own credits minus debits. It cannot observe every admin grant, hidden coin, private transfer, destroyed coin or overflow balance. The audit command is a lower bound. Reconcile after importing other economies or externally creating currency.
 
+## Exchange desk
+
+Run `/bruzeconomy admin` as a player with permission level 2. Use the mouse wheel to page through listings. Escape or right-click returns to the previous page. Changes are world-wide. A successful market edit closes open trading sessions and invalidates other operators’ snapshots.
+
+- **Sell** and **Buy** follow the player’s perspective. Use **+** to search registered items by display name or ID. Sell also accepts procurement tags. Select a listing to set its starting price, bounds and depth. **More** contains sector, minutes per unit, territory footprint and removal. Save commits both pages. Removing a listing deletes its pool. Change direction by removing and adding it in the other category.
+- **Live rate** changes a single pool’s marginal price within its bounds, keeping its item reserve and volume. It starts a fresh profitability trial. This applies immediately on Save and prices can still move. Changing **Start** recreates the pool with the specified starting depth.
+- **Recipes** shows disabled rules. Use **+** to search loaded recipes, switch between recipe ID and output, or enter an exact ID. Select a blocked rule and confirm to restore it. An overlapping rule can still block the recipe. Output matching uses the declared result. Use ID for dynamic outputs. The vendor remains Creative-only.
+- **Policy** controls trading, issuance, liquidity and sector disturbances. Rates are decimal fractions. The last page corrects estimated currency stock without altering accounts. Use only after auditing the actual supply.
+
+Recipe edits reload server data, which can briefly interrupt gameplay. Rules persist in `<world>/bruzeconomy/recipes.txt` and are reapplied on startup and data reload. This covers recipes in the Minecraft recipe manager. Independent custom workstations, loot and scripted rewards may have other sources. On upgrade remove the old `kubejs/server_scripts/bruzeconomy_progression.js` if installed. BruzEconomy no longer needs KubeJS.
+
+Catalogue and policy edits first validate the candidate and back up the previous settings and snapshot. The files are `economy.backup.properties` and `market.backup.bin`. Later backups can supersede the snapshot. Keep a full world backup for recovery. The journal repair command remains separate from ordinary configuration.
+
 ## Commands
 
 All commands start with `/bruzeconomy` and require permission level 2.
 
 | Subcommand | Effect |
 | --- | --- |
+| `admin` | Open the operator menu in game. |
 | `status` | Check bank compatibility, trading switch, quarantine, active time, reserve, stock, credits and debits. |
-| `market` | Inspect active players, reserves, volumes and virtual profits. |
+| `market` | Inspect supplier concentration, reserves, volumes and virtual profits. |
 | `audit` | Compare estimated supply with standard Numismatics balances. |
 | `stock amount confirm` | Correct the estimated stock only. Saves a market backup and logs the change. |
 | `reload` | Validate the edited policy and catalogue, back up the old market, migrate compatible rows, close views and recheck the bank. |

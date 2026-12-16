@@ -35,6 +35,17 @@ public final class ExchangeSmoke {
         try{
             trade(test);
             var server=test.getLevel().getServer();
+            var panel=Admin.snapshot(UUID.randomUUID(),"");
+            test.assertTrue(panel.values().containsKey("rate.minecraft:iron_ingot")&&panel.values().keySet().containsAll(Admin.POLICY),
+                "missing settings");
+            var buffer=new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(),server.registryAccess());
+            try{
+                Admin.Panel.CODEC.encode(buffer,panel);
+                test.assertTrue(panel.equals(Admin.Panel.CODEC.decode(buffer)),"settings packet");
+                var edit=new Admin.Edit(panel.token(),"dailyCap","100");
+                Admin.Edit.CODEC.encode(buffer,edit);
+                test.assertTrue(edit.equals(Admin.Edit.CODEC.decode(buffer)),"edit packet");
+            }finally{buffer.release();Admin.invalidate();}
             var manager=server.getRecipeManager();
             var original=java.util.List.copyOf(manager.getRecipes());
             try{

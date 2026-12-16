@@ -53,7 +53,14 @@ public final class ScreenSmoke {
                 int index=sorted.indexOf(sorted.stream().filter(r->r.icon().is(Items.IRON_INGOT)).findFirst().orElseThrow());
                 screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+20+23*(index%8),
                         (mc.getWindow().getGuiScaledHeight()-160)/2+52+21*(index/8),0);
+                var quantity=screen.children().stream().filter(widget->widget instanceof net.minecraft.client.gui.components.EditBox box&&box.visible)
+                    .map(widget->(net.minecraft.client.gui.components.EditBox)widget).findFirst().orElseThrow();
                 screen.mouseScrolled(0,0,0,3);
+                if(!quantity.getValue().equals("4"))throw new AssertionError("Scroll up");
+                screen.mouseScrolled(0,0,0,-20);
+                if(!quantity.getValue().equals("1"))throw new AssertionError("Scroll lower bound");
+                screen.mouseScrolled(0,0,0,9000);
+                if(!quantity.getValue().equals("4096"))throw new AssertionError("Scroll upper bound");
                 screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+170,
                         (mc.getWindow().getGuiScaledHeight()-160)/2+80,0);
                 menu.board=new Board(menu.containerId,menu.session,2,System.currentTimeMillis(),false,
@@ -78,7 +85,7 @@ public final class ScreenSmoke {
         catch(IOException ex){throw new IllegalStateException(ex);}
         props.forEach((k,v)->settings.put(k.toString(),v.toString()));
         settings.put("stock","12480");
-        settings.put("rate.minecraft:iron_ingot","0.64");
+        for(var row:rows)settings.put("rate."+row.id(),Double.toString(row.price()));
         var desk=new AdminScreen(new Admin.Panel(java.util.UUID.randomUUID(),settings,""));
         int w=mc.getWindow().getGuiScaledWidth(),h=mc.getWindow().getGuiScaledHeight();
         desk.init(mc,w,h);

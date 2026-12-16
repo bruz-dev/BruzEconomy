@@ -16,6 +16,7 @@ final class AdminScreen extends Screen {
     private static final ResourceLocation ART=ResourceLocation.fromNamespaceAndPath("bruzeconomy","textures/gui/exchange.png");
     private static final int GOLD=0xfff7cf80,CREAM=0xffffedd0,MUTED=0xffc29b83,INK=0xff43231b;
     private static final String[] TABS={"Sell","Buy","Recipes","Policy"};
+    private static final int[][] PAGES={{2,3,4,6},{1,5,7,0}};
     private static final String[] FIELDS={"","Sector","Start","Floor","Ceiling","Minutes","Depth","Chunks"};
     private static final String[] HELP={"","Shared supply or demand shocks","Opening spurs per unit. Changing resets the pool",
         "Lowest marginal price","Highest marginal price","Minutes per unit per active player","Starting item liquidity • 32 to 1,000,000","Territory size • 0 to 25"};
@@ -41,7 +42,7 @@ final class AdminScreen extends Screen {
     AdminScreen(Admin.Panel data){super(Component.literal("Exchange desk"));panel=data;}
     void update(Admin.Panel data){
         panel=data;busy=false;
-        if(data.notice().equals("Saved")||data.notice().equals("Recipes updated"))browse(tab);
+        if(data.notice().equals("Saved")||data.notice().equals("Recipes updated")||data.notice().equals("Settings changed")||data.notice().equals("Stock changed"))browse(tab);
         notice=data.notice();
     }
     @Override public boolean isPauseScreen(){return false;}
@@ -73,10 +74,10 @@ final class AdminScreen extends Screen {
             input(26,138,86,128,"Search",query,s->{query=s;page=0;filter();});
         }else if(mode==Mode.POOL){
             for(int i=0;i<4;i++){
-                int index=part==0?new int[]{2,3,4,6}[i]:new int[]{1,5,7,0}[i];
+                int index=PAGES[part][i];
                 if(index>0)input(20+92*(i%2),65+40*(i/2),75,index==1?32:22,FIELDS[index],draft[index],s->draft[index]=s.strip());
             }
-        }else if(mode==Mode.FIELD&&!key.equals("experimentalTrading")||mode==Mode.CUSTOM)
+        }else if((mode==Mode.FIELD&&!key.equals("experimentalTrading"))||mode==Mode.CUSTOM)
             input(24,82,160,mode==Mode.CUSTOM?150:28,mode==Mode.CUSTOM?"namespace:path":"Value",value,s->value=s.strip());
     }
     private void filter(){
@@ -104,7 +105,7 @@ final class AdminScreen extends Screen {
                 if(item==Items.AIR||item==BruzEconomy.VENDOR_ITEM.get()||id.length()>128)continue;
                 String k=(tab==2?"out:":"good.")+id;
                 if(panel.values().containsKey(k)||tab!=2&&id.startsWith("numismatics:"))continue;
-                if(tab==0&&(item.getDefaultInstance().getMaxStackSize()<2||id.startsWith("bruz")||id.startsWith("tacz:")))continue;
+                if(tab==0&&(item.getDefaultInstance().getMaxStackSize()<2||id.startsWith("bruzeconomy:")||id.startsWith("bruzfactions:")||id.startsWith("bruzterrain:")||id.startsWith("tacz:")))continue;
                 list.add(entry(k,item.getDefaultInstance()));
             }
         }else for(var pair:panel.values().entrySet()){
@@ -147,8 +148,9 @@ final class AdminScreen extends Screen {
         center(g,fit(s,w-5),x+w/2,y+4,gold?INK:CREAM);
     }
     private void inset(GuiGraphics g,int x,int y,int w){
-        g.fill(x,y,x+w,y+16,0xff925a32);
-        g.fill(x+1,y+1,x+w-1,y+15,0xff211520);
+        art(g,x,y,398,118,4,16);
+        for(int dx=4;dx<w-4;dx++)art(g,x+dx,y,405,118,1,16);
+        art(g,x+w-4,y,450,118,4,16);
     }
     private int pages(){return tab==3?4:Math.max(1,(filtered.size()+31)/32);}
     private void flip(int direction){page=Math.clamp(page+direction,0,pages()-1);}
@@ -211,11 +213,20 @@ final class AdminScreen extends Screen {
         String title=mode==Mode.CUSTOM?(tab==0?"Procurement tag":tab==2&&!outputs?"Recipe ID":"Item ID"):
             mode==Mode.FIELD?(key.equals("stock")?"Stock estimate":key.startsWith("rate.")?"Live price":LABELS[Admin.POLICY.indexOf(key)]):
             key.substring(key.indexOf('.')+1);
-        draw(g,fit(title,163),34,31,CREAM);
-        if(hot(32,27,165,16))hint(title);
+        int labelX=34;
+        if((mode==Mode.POOL||mode==Mode.REMOVE)&&key.startsWith("good.")){
+            var stack=BruzEconomy.item(title).getDefaultInstance();
+            if(!stack.isEmpty()){
+                g.renderItem(stack,34,27);
+                title=stack.getHoverName().getString();
+                labelX=54;
+            }
+        }
+        draw(g,fit(title,197-labelX),labelX,31,CREAM);
+        if(hot(32,27,165,16))hint(mode==Mode.POOL?key.substring(key.indexOf('.')+1):title);
         if(mode==Mode.POOL){
             for(int i=0;i<4;i++){
-                int n=part==0?new int[]{2,3,4,6}[i]:new int[]{1,5,7,0}[i];
+                int n=PAGES[part][i];
                 int x=16+92*(i%2),y=50+40*(i/2);
                 if(n==0){
                     if(panel.values().containsKey(key))button(g,x,101,84,"Remove",false,()->{mode=Mode.REMOVE;layout();});
@@ -226,7 +237,7 @@ final class AdminScreen extends Screen {
                 if(hot(x,y,84,11))hint(HELP[n]);
             }
             button(g,11,134,57,part==0?"More":"Prices",false,()->{part=1-part;layout();});
-            String rate="rate."+key.substring(5);
+            String rate="rate."+key.substring(key.indexOf('.')+1);
             if(key.startsWith("good.")&&panel.values().containsKey(rate))
                 button(g,70,134,60,"Live rate",false,()->field(rate));
             button(g,133,134,64,"Save",true,()->send(key,String.join(",",draft)));
@@ -263,7 +274,12 @@ final class AdminScreen extends Screen {
         g.pose().pushPose();g.pose().translate(left,top,0);
         art(g,0,0,0,0,208,160);
         draw(g,"Exchange desk",26,12,CREAM);
-        String status=notice.isEmpty()?(mode==Mode.PICK?"New":TABS[tab]):notice;
+        String status=notice;
+        if(status.isEmpty()){
+            if(mode==Mode.LIST&&tab==3)status="Policy";
+            else if(mode==Mode.LIST||mode==Mode.PICK)status=filtered.size()+(tab==2&&mode==Mode.LIST?" blocked":" items");
+            else status=TABS[tab];
+        }
         String shortText=fit(status,94);
         draw(g,shortText,194-font.width(shortText),12,GOLD);
         if(hot(100,7,96,17))hint(status);

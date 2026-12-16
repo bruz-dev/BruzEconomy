@@ -10,7 +10,7 @@ public final class ExchangeClient {
     static void panel(Admin.Panel data){
         var mc=net.minecraft.client.Minecraft.getInstance();
         if(mc.screen instanceof AdminScreen screen)screen.update(data);
-        else mc.setScreen(new AdminScreen(data));
+        else if(data.notice().isEmpty())mc.setScreen(new AdminScreen(data));
     }
     public ExchangeClient(IEventBus bus){bus.addListener(this::register);}
     private void register(RegisterMenuScreensEvent event){

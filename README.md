@@ -12,11 +12,15 @@ _Studio render of the shipped meshes and textures. Lighting differs in Minecraft
 2. Recipe exclusions are built in. When upgrading, remove the old BruzEconomy progression script from the server. Review [pack checks](docs/STATUS.md) and back up the world.
 3. In Creative, find the vendor in Functional Blocks and place it wherever players can interact. Break it in Creative to remove it. Test spawn and faction permissions as a guest.
 4. Open either terminal. **Sell** lists goods the exchange accepts. **Buy** lists goods it supplies. Search by name or ID and click the sort button to cycle through name, price and availability. Hover for the current unit price. Sell also shows available demand and your eligible inventory.
-5. At the exchange, select an icon, type a quantity or use the step buttons (Shift for 16, Ctrl for 64). Max selects available held goods or up to one purchase stack. Review the accepted count and whole-spur total before confirming. Escape returns to browsing.
+5. At the exchange, select an icon, type a quantity, scroll or use the step buttons (Shift for 16, Ctrl for 64). Max selects available held goods or up to one purchase stack. Review the accepted count and whole-spur total before confirming. Escape returns to browsing.
 
 Small claims start at 16 spurs (one sprocket), large claims at 480. Each pool moves independently. Larger orders move along the price curve. If a small sale rounds to zero, increase the quantity.
 
 Personal Numismatics accounts settle in spurs. Keep all six starter denominations at zero. The exchange never reads a card or takes coins from the hotbar. The broker is sold under **Buy** and retains the registry ID `bruzeconomy:market_display`.
+
+## Operators
+
+Run `/bruzeconomy admin` (permission level 2) to manage the catalogue, live rates, disabled recipes and global policy. Changes persist per world. Recipe changes trigger a server data reload. See the [desk guide](docs/ADMIN.md#exchange-desk).
 
 ## Develop
 
