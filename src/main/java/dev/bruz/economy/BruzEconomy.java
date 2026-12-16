@@ -64,28 +64,27 @@ public final class BruzEconomy {
     private static Path root;
     private static Method factionPermission;
     private static boolean factionPresent;
-    private static final Set<String> sites=new HashSet<>();
-    // Publish a tiny immutable index so unrelated chunk writes do not look up the old state.
-    private static volatile long[] anchors=new long[0];
-    private static void indexSites(){
-        anchors=sites.stream().mapToLong(key->Long.parseLong(key.substring(key.indexOf(' ')+1))).sorted().toArray();
-    }
-    public static boolean guardCandidate(BlockPos pos,BlockState next){
-        if(next.getBlock() instanceof TerminalBlock terminal && terminal.vendor)return true;
-        long[] index=anchors;
-        return index.length>0 && Math.abs(pos.getX())<=1024 && Math.abs(pos.getZ())<=1024
-            && Arrays.binarySearch(index,pos.asLong())>=0;
-    }
+    // Only the creative item and a creative player's destruction callback may change a vendor.
+    private static final ThreadLocal<BlockPos> authorized=new ThreadLocal<>();
     public static boolean preventWrite(ServerLevel level,BlockPos pos,BlockState before,BlockState after){
-        boolean source=before.getBlock() instanceof TerminalBlock block && block.vendor;
-        boolean destination=after.getBlock() instanceof TerminalBlock block && block.vendor;
-        if(!source && !destination)return false;
-        if(server==null || !server.isSameThread())return true;
-        // Register before placing and deregister before removal. Reject copied blocks at any other coordinate.
-        return source ? sites.contains(site(level,pos)) : !sites.contains(site(level,pos));
+        if(!(before.getBlock() instanceof TerminalBlock a && a.vendor) &&
+           !(after.getBlock() instanceof TerminalBlock b && b.vendor))return false;
+        return !pos.equals(authorized.get()) && !level.restoringBlockSnapshots;
     }
-    private static String site(ServerLevel l,BlockPos pos){return l.dimension().location()+" "+pos.asLong();}
-    private static boolean dimension(ServerLevel l){return store.config.dimensions().contains(l.dimension().location().toString());}
+    static final DeferredItem<BlockItem> VENDOR_ITEM=ITEMS.register("vendor",()->new BlockItem(VENDOR.get(),new Item.Properties()){
+        @Override public void inventoryTick(ItemStack stack,Level level,Entity owner,int slot,boolean selected){
+            if(!level.isClientSide() && owner instanceof Player p && !p.isCreative())stack.setCount(0);
+        }
+        @Override public InteractionResult place(net.minecraft.world.item.context.BlockPlaceContext ctx){
+            Player player=ctx.getPlayer();
+            if(player==null||!player.isCreative()||player instanceof FakePlayer)return InteractionResult.FAIL;
+            authorized.set(ctx.getClickedPos().immutable());
+            try{return super.place(ctx);}finally{authorized.remove();}
+        }
+    });
+    private void creative(net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent event){
+        if(event.getTabKey()==CreativeModeTabs.FUNCTIONAL_BLOCKS)event.accept(VENDOR_ITEM.get());
+    }
     private record Sample(Vec3 pos,ResourceLocation dimension){}
     private static final Map<UUID,Sample> lastPositions=new HashMap<>();
     private static final Map<UUID,Integer> lastActions=new HashMap<>();
@@ -103,7 +102,7 @@ public final class BruzEconomy {
         return String.format(Locale.ROOT,"%.3f",suppliers.values().stream().mapToDouble(v->Math.pow(v/total,2)).sum());
     }
     public BruzEconomy(IEventBus bus){
-        BLOCKS.register(bus);ITEMS.register(bus);MENUS.register(bus);bus.addListener(ExchangeNetwork::register);
+        BLOCKS.register(bus);ITEMS.register(bus);bus.addListener(this::creative);MENUS.register(bus);bus.addListener(ExchangeNetwork::register);
         var events=NeoForge.EVENT_BUS;
         events.addListener(this::start);events.addListener(this::stop);events.addListener(this::stopped);
         events.addListener(this::tick);events.addListener(this::commands);events.addListener(this::breakBlock);
@@ -116,8 +115,6 @@ public final class BruzEconomy {
         try{
             Catalogue.active=new Catalogue();
             store=MarketStore.open(root,Catalogue.active::resolve,Catalogue::tag);
-            Path f=root.resolve("vendors.txt");if(Files.exists(f)){for(String line:Files.readAllLines(f)){if(!line.isBlank())sites.add(line.contains(" ")?line:"minecraft:overworld "+Long.parseLong(line));}if(sites.size()>16)throw new IOException("too many vendor sites");}
-            indexSites();
             factionPresent=ModList.get().isLoaded("bruzfactions");
             if(factionPresent)try{factionPermission=Class.forName("com.bruz.factions.BruzFactions").getMethod("allowed",Entity.class,Level.class,BlockPos.class,String.class);}catch(ReflectiveOperationException e){LOG.error("Faction permission adapter unavailable; terminal use blocked",e);}
             bankReady=BankAdapter.verify();
@@ -133,23 +130,22 @@ public final class BruzEconomy {
                 store.checkpoint(false);
         }catch(Exception ex){LOG.error("Clean checkpoint failed. Review journal before trading.",ex);}
     }
-    private void stopped(ServerStoppedEvent event){Catalogue.active=new Catalogue();store=null;server=null;sites.clear();indexSites();suppliers.clear();truncated=false;lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;minutes=ticks=activeMinutes=0;root=null;}
+    private void stopped(ServerStoppedEvent event){Catalogue.active=new Catalogue();store=null;server=null;suppliers.clear();truncated=false;lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;minutes=ticks=activeMinutes=0;root=null;}
     static boolean allowed(ServerPlayer player,ServerLevel level,BlockPos pos){
         if(!factionPresent)return true;
         if(factionPermission==null)return false;
         try{return Boolean.TRUE.equals(factionPermission.invoke(null,player,level,pos,"block.modify"));}
         catch(ReflectiveOperationException|RuntimeException e){return false;}
     }
-    private static boolean inRadius(BlockPos pos){if(store==null)return false;long x=pos.getX(),z=pos.getZ(),r=store.config.radius();return x*x+z*z<=r*r;}
     static boolean valid(ServerPlayer p,ServerLevel level,BlockPos pos,boolean vendor){
         if(store==null||p instanceof FakePlayer||p.isSpectator()||!p.isAlive()||p.level()!=level||!level.hasChunkAt(pos)||pos.distToCenterSqr(p.getX(),p.getY(),p.getZ())>36||!allowed(p,level,pos))return false;
-        if(vendor)return dimension(level)&&inRadius(pos)&&sites.contains(site(level,pos))&&level.getBlockState(pos).is(VENDOR.get());
+        if(vendor)return level.getBlockState(pos).is(VENDOR.get());
         return level.getBlockState(pos).is(DISPLAY.get());
     }
     static boolean trading(ServerPlayer p){return store!=null&&store.canTrade()&&bankReady&&!p.isCreative()&&BankAdapter.starterZero();}
     private void tick(ServerTickEvent.Post event){
         if(store==null||store.quarantined())return;
-        if(++ticks<1200)return;ticks=0;minutes++;
+        if(++ticks<1200)return;ticks=0;minutes++;activeMinutes=0;
         var seen=new HashSet<UUID>();int now=server.getTickCount();
         for(ServerPlayer p:server.getPlayerList().getPlayers()){
             if(p instanceof FakePlayer||p.isSpectator()||p.isCreative()||!p.isAlive())continue;
@@ -158,51 +154,29 @@ public final class BruzEconomy {
             Integer action=lastActions.get(id);if(moved||(action!=null&&now-action<=2400&&now-action>=0))activeMinutes++;
         }
         lastPositions.keySet().retainAll(seen);lastActions.keySet().retainAll(seen);
-        if(minutes==60){double activity=activeMinutes/60.0;minutes=activeMinutes=0;try{store.market.advance(activity);store.save();}catch(Exception e){store.quarantine();LOG.error("Market tick failed; trading quarantined",e);}}
+        try{
+            store.market.tickMinute(activeMinutes);
+            if(minutes>=5){minutes=0;store.save();}
+        }catch(Exception ex){store.quarantine();LOG.error("Market tick failed",ex);}
     }
     private void interaction(PlayerInteractEvent.RightClickBlock e){if(e.getEntity() instanceof ServerPlayer p&&!(p instanceof FakePlayer)&&server!=null)lastActions.put(p.getUUID(),server.getTickCount());}
-    private void breakBlock(BlockEvent.BreakEvent e){if(e.getState().is(VENDOR.get()))e.setCanceled(true);else if(e.getPlayer() instanceof ServerPlayer p&&!(p instanceof FakePlayer)&&server!=null)lastActions.put(p.getUUID(),server.getTickCount());}
+    private void breakBlock(BlockEvent.BreakEvent e){
+        if(e.getState().is(VENDOR.get())&&(!e.getPlayer().isCreative()||e.getPlayer() instanceof FakePlayer))e.setCanceled(true);
+        else if(e.getPlayer() instanceof ServerPlayer p&&!(p instanceof FakePlayer)&&server!=null)
+            lastActions.put(p.getUUID(),server.getTickCount());
+    }
     private void placeBlock(BlockEvent.EntityPlaceEvent e){
-        if(e.getLevel() instanceof ServerLevel l&&(e.getBlockSnapshot().getState().is(VENDOR.get())||l.getBlockState(e.getPos()).is(VENDOR.get())))e.setCanceled(true);
-        if(e.getLevel() instanceof ServerLevel l&&e instanceof BlockEvent.EntityMultiPlaceEvent multi)for(var snap:multi.getReplacedBlockSnapshots())if(snap.getState().is(VENDOR.get())||l.getBlockState(snap.getPos()).is(VENDOR.get())){e.setCanceled(true);break;}
+        if(e.getPlacedBlock().is(VENDOR.get())&&(!(e.getEntity() instanceof Player p)||!p.isCreative()||p instanceof FakePlayer))
+            e.setCanceled(true);
     }
     private void explosion(ExplosionEvent.Detonate e){if(e.getLevel() instanceof ServerLevel l)e.getAffectedBlocks().removeIf(p->l.getBlockState(p).is(VENDOR.get()));}
-    private static void saveSites()throws IOException{
-        Path target=root.resolve("vendors.txt");Path tmp=Files.createTempFile(root,"vendors",".tmp");
-        try{Files.write(tmp,sites.stream().sorted().map(Object::toString).toList());Files.move(tmp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(tmp);}
-    }
-    private static int place(CommandSourceStack source,BlockPos pos)throws IOException{
-        if(store==null||!dimension(source.getLevel())||!inRadius(pos)||!source.getLevel().hasChunkAt(pos))throw new IllegalArgumentException("Loaded allowed position inside configured radius required");
-        var level=source.getLevel();if(sites.contains(site(level,pos))&&level.getBlockState(pos).is(VENDOR.get()))return 1;
-        if(!level.isEmptyBlock(pos)||!level.isEmptyBlock(pos.above())||sites.size()>=16)throw new IllegalArgumentException("Position is occupied or site limit reached");
-        Direction facing=source.getEntity()==null?Direction.NORTH:source.getEntity().getDirection().getOpposite();
-        sites.add(site(level,pos));indexSites();
-        try{
-            if(!level.setBlockAndUpdate(pos,VENDOR.get().defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,facing)))
-                throw new IllegalStateException("Placement failed");
-            saveSites();
-        }catch(IOException|RuntimeException e){
-            sites.remove(site(level,pos));indexSites();
-            if(level.getBlockState(pos).is(VENDOR.get()))level.removeBlock(pos,false);
-            throw e;
-        }
-        LOG.info("Operator {} placed vendor {}",source.getTextName(),pos);return 1;
-    }
-    private static int remove(CommandSourceStack source,BlockPos pos)throws IOException{
-        var level=source.getLevel();
-        if(store==null||!source.getLevel().hasChunkAt(pos)||!sites.contains(site(level,pos)))throw new IllegalArgumentException("Registered loaded vendor required");
-        sites.remove(site(level,pos));try{saveSites();}catch(IOException e){sites.add(site(level,pos));throw e;}
-        indexSites();
-        if(source.getLevel().getBlockState(pos).is(VENDOR.get()))source.getLevel().removeBlock(pos,false);
-        LOG.info("Operator {} removed vendor {}",source.getTextName(),pos);return 1;
-    }
     private interface CommandWork {int run() throws Exception;}
     private static int admin(CommandSourceStack source,CommandWork work){try{return work.run();}catch(Exception e){source.sendFailure(Component.literal("Economy: "+e.getMessage()));return 0;}}
     private static void tell(CommandSourceStack s,String message){s.sendSuccess(()->Component.literal(message),false);}
     private void commands(RegisterCommandsEvent e){
         CommandDispatcher<CommandSourceStack> d=e.getDispatcher();
         d.register(Commands.literal("bruzeconomy").requires(s->s.hasPermission(2))
-            .then(Commands.literal("status").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");var m=store.market;tell(c.getSource(),"Estimated stock "+m.money()+" | target "+Math.round(m.target())+" | EPI "+String.format(Locale.ROOT,"%.2f",m.epi())+" | issued "+m.issued()+" | burned "+m.burned()+" | reserve "+m.budget()+" | active hour "+m.hour()+" | experimental="+store.config.experimentalTrading()+" | quarantined="+store.quarantined()+" | bank API="+bankReady);return 1;})))
+            .then(Commands.literal("status").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");var m=store.market;tell(c.getSource(),"Estimated stock "+m.money()+" | issued "+m.issued()+" | burned "+m.burned()+" | reserve "+m.budget()+" | active hour "+m.hour()+" | experimental="+store.config.experimentalTrading()+" | quarantined="+store.quarantined()+" | bank API="+bankReady);return 1;})))
             .then(Commands.literal("reload").executes(c->admin(c.getSource(),()->{
                 Catalogue next=new Catalogue();
                 store=store.reload(next::resolve,Catalogue::tag);
@@ -215,15 +189,10 @@ public final class BruzEconomy {
             })))
             .then(Commands.literal("market").executes(c->admin(c.getSource(),()->{
                 var m=store.market;
-                tell(c.getSource(),String.format(Locale.ROOT,"%.1f active hours | N %.2f | T %.2f | A %.2f | %d chunks sold",
-                        m.activeHours(),m.population(),store.config.policy().technology(),store.config.policy().access(),m.chunks()));
-                tell(c.getSource(),"Session supplier HHI "+concentration()+" | daily issuance target "+Math.round(m.issuanceRate()));
-                var anchor=m.views().stream().filter(v->v.id().equals("bruzfactions:claimblock")).findFirst();
-                var iron=m.views().stream().filter(v->v.id().equals("minecraft:iron_ingot")).findFirst();
-                if(anchor.isPresent() && iron.isPresent() && iron.get().available())
-                    tell(c.getSource(),"Small claim at marginal rate: "+(long)Math.ceil(anchor.get().marginal()/iron.get().marginal())+" iron (before decay)");
-                for(var v:m.views())tell(c.getSource(),String.format(Locale.ROOT,"%s %s %.2f | %d traded | %d reserved | %d%% filled | demand x%.2f | saturation %.0f%%",
-                    v.id(),v.sector(),v.marginal(),v.volume(),v.budget(),v.fulfilled(),v.event(),100*m.saturation(v.id())));
+                tell(c.getSource(),"Session supplier HHI "+concentration());
+                for(var v:m.views())tell(c.getSource(),String.format(Locale.ROOT,
+                    "%s %.4f spurs | %d traded | virtual %.2f items / %.2f spurs | LP %.3f/day",
+                    v.id(),v.marginal(),v.volume(),v.items(),v.currency(),v.profit()));
                 return 1;
             })))
             .then(Commands.literal("stock").then(Commands.argument("amount",LongArgumentType.longArg(0,Market.MAX_STOCK))
@@ -234,8 +203,6 @@ public final class BruzEconomy {
                     store.market.reconcile(amount);store.save();
                     tell(c.getSource(),"Stock estimate updated. Bank balances unchanged.");return 1;
                 })))))
-            .then(Commands.literal("placevendor").then(Commands.argument("pos",BlockPosArgument.blockPos()).executes(c->admin(c.getSource(),()->place(c.getSource(),BlockPosArgument.getLoadedBlockPos(c,"pos"))))))
-            .then(Commands.literal("removevendor").then(Commands.argument("pos",BlockPosArgument.blockPos()).then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->remove(c.getSource(),BlockPosArgument.getLoadedBlockPos(c,"pos")))))))
             .then(Commands.literal("backup").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");store.backup();tell(c.getSource(),"Market snapshot backup written; not a bank/world backup");return 1;})))
             .then(Commands.literal("audit").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");tell(c.getSource(),"Estimated money: "+store.market.money()+"; observed standard bank balances (lower bound, no cash): "+BankAdapter.observed());return 1;})))
             .then(Commands.literal("checkpoint").then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->checkpoint(c.getSource(),false)))))
@@ -262,8 +229,16 @@ public final class BruzEconomy {
         @Override public BlockState getStateForPlacement(net.minecraft.world.item.context.BlockPlaceContext ctx){
             return defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,ctx.getHorizontalDirection().getOpposite());
         }
+        @Override public boolean onDestroyedByPlayer(BlockState state,Level world,BlockPos pos,Player player,
+                boolean harvest,net.minecraft.world.level.material.FluidState fluid){
+            if(!vendor)return super.onDestroyedByPlayer(state,world,pos,player,harvest,fluid);
+            if(!player.isCreative()||player instanceof FakePlayer)return false;
+            authorized.set(pos.immutable());
+            try{return super.onDestroyedByPlayer(state,world,pos,player,harvest,fluid);}
+            finally{authorized.remove();}
+        }
         @Override protected VoxelShape getShape(BlockState state,net.minecraft.world.level.BlockGetter level,BlockPos pos,CollisionContext ctx){
-            return vendor?Block.box(0,0,0,16,20,16):Shapes.or(Block.box(1,0,1,15,8,15),Block.box(3,8,3,13,16,13));
+            return vendor?Block.box(0,0,0,16,16,16):Shapes.or(Block.box(1,0,1,15,8,15),Block.box(3,8,3,13,16,13));
         }
         @Override protected InteractionResult useWithoutItem(BlockState state,Level level,BlockPos pos,Player player,BlockHitResult hit){
             if(level instanceof ServerLevel l&&player instanceof ServerPlayer p){

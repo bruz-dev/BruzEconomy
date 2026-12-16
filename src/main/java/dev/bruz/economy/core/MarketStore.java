@@ -41,7 +41,9 @@ public final class MarketStore {
         Files.createDirectories(root);Path cfg=root.resolve("economy.properties");
         if(!Files.exists(cfg))atomic(cfg,out->out.write(defaultConfig().getBytes(StandardCharsets.UTF_8)));
         Properties p=new Properties();try(var reader=Files.newBufferedReader(cfg)){p.load(reader);}
-        Market.Policy policy=new Market.Policy(integer(p,"moneyPerParticipant"),integer(p,"dailyCap"),number(p,"correction"),number(p,"decay"),number(p,"sensitivity"),number(p,"maxChange"),number(p,"technology"),number(p,"access"),number(p,"territoryTarget"));
+        boolean legacy=p.containsKey("moneyPerParticipant")&&!p.containsKey("ammFee");
+        Market.Policy policy=legacy?Market.DEFAULT:new Market.Policy(integer(p,"dailyCap"),number(p,"ammFee"),
+            number(p,"dailyCost"),integer(p,"trialMinutes"),number(p,"probeStep"));
         long baseline=Long.parseLong(required(p,"baseline"));int radius=integer(p,"radius");boolean enabled=bool(required(p,"experimentalTrading"));
         if(baseline<0||baseline>Market.MAX_STOCK||radius<1||radius>1024)throw new IOException("baseline/radius out of range");
         Set<String> dimensions=Set.copyOf(Arrays.asList(p.getProperty("dimensions","minecraft:overworld").split(",",-1)));
@@ -53,8 +55,18 @@ public final class MarketStore {
             for(String id:tags.apply(k.substring(4)))p.putIfAbsent("good."+id,row);
         }
         List<Market.Good> goods=new ArrayList<>();for(String k:new TreeSet<>(p.stringPropertyNames()))if(k.startsWith("good.")){
-            String id=k.substring(5);String[] x=required(p,k).split(",",-1);if(x.length!=9)throw new IOException("bad catalogue row "+id);
-            var g=new Market.Good(id,Market.Direction.valueOf(x[0]),x[1],Integer.parseInt(x[2]),Integer.parseInt(x[3]),Integer.parseInt(x[4]),Double.parseDouble(x[5]),Double.parseDouble(x[6]),Integer.parseInt(x[7]),bool(x[8]));
+            String id=k.substring(5);
+            String[] x=required(p,k).split(",",-1);
+            if(x.length!=(legacy?9:8))throw new IOException("bad catalogue row "+id);
+            var direction=Market.Direction.valueOf(x[0]);
+            double multiplier=legacy?(id.equals("bruzfactions:large_claimblock")?.24:.16):1;
+            double price=Double.parseDouble(x[2])*multiplier;
+            double rate=Double.parseDouble(x[5]);
+            int chunks=Integer.parseInt(x[7]);
+            double interval=legacy?1440/(rate>0?rate:chunks==1?10:.4):rate;
+            double depth=legacy?Math.max(256,Math.max(price*4,rate*8)):Double.parseDouble(x[6]);
+            var g=new Market.Good(id,direction,x[1],price,Double.parseDouble(x[3])*multiplier,
+                Double.parseDouble(x[4])*multiplier,interval,depth,chunks);
             if(g.direction()==Market.Direction.VENDOR_BUYS&&(id.startsWith("numismatics:")||id.startsWith("bruzeconomy:")||id.startsWith("bruzterrain:")||id.startsWith("bruzfactions:")||id.startsWith("tacz:")))throw new IOException("prohibited procurement "+id);
             if(id.equals("bruzeconomy:vendor")||id.startsWith("numismatics:"))throw new IOException("unsupported catalogue item "+id);
             if(exists.test(id))goods.add(g);
@@ -70,16 +82,50 @@ public final class MarketStore {
             Integer.parseInt(p.getProperty("shortMinHours","2")),Integer.parseInt(p.getProperty("shortMaxHours","12")),
             Double.parseDouble(p.getProperty("shortAmplitude","0.25")),Integer.parseInt(p.getProperty("longMinHours","72")),
             Integer.parseInt(p.getProperty("longMaxHours","336")),Double.parseDouble(p.getProperty("longAmplitude","0.4"))));
-        MarketStore store=new MarketStore(root,c,m);if(prior!=null)store.save();else if(!Files.exists(s))store.save();
+        MarketStore store=new MarketStore(root,c,m);
+        if(legacy){
+            if(store.quarantined())throw new IOException("Resolve pending journal with previous release before upgrading");
+            Files.copy(cfg,root.resolve("pre-amm.properties"),StandardCopyOption.REPLACE_EXISTING);
+            if(Files.exists(s))Files.copy(s,root.resolve("pre-amm.bin"),StandardCopyOption.REPLACE_EXISTING);
+            Properties converted=new Properties();
+            converted.load(new StringReader(defaultConfig()));
+            converted.keySet().removeIf(key->key.toString().startsWith("good."));
+            for(String key:p.stringPropertyNames())if(converted.containsKey(key)&&!key.equals("dailyCap"))
+                converted.setProperty(key,p.getProperty(key));
+            for(var g:goods)converted.setProperty("good."+g.id(),row(g));
+            atomic(cfg,out->converted.store(out,"AMM migration. Original settings retained in pre-amm.properties"));
+        }
+        if(prior!=null||legacy||!Files.exists(s))store.save();
         if(prior!=null)store.quarantined=false;return store;
     }
     private static String required(Properties p,String key)throws IOException{String s=p.getProperty(key);if(s==null||s.isBlank())throw new IOException("missing "+key);return s.trim();}
     private static int integer(Properties p,String k)throws IOException{return Integer.parseInt(required(p,k));}
     private static double number(Properties p,String k)throws IOException{return Double.parseDouble(required(p,k));}
     private static boolean bool(String s)throws IOException{if(!s.equals("true")&&!s.equals("false"))throw new IOException("invalid boolean");return Boolean.parseBoolean(s);}
+    private static String row(Market.Good g){
+        return g.direction()+","+g.sector()+","+g.base()+","+g.min()+","+g.max()+","+g.intervalMinutes()+","+g.depth()+","+g.chunkEquivalent();
+    }
     public static String defaultConfig(){
-        StringBuilder b=new StringBuilder("# Personal Numismatics account settlement. Set false to pause.\nexperimentalTrading=true\nbaseline=0\nradius=64\ndimensions=minecraft:overworld\nmoneyPerParticipant=5000\ndailyCap=1500\ncorrection=0.1\ndecay=2\nsensitivity=0.2\nmaxChange=0.1\ntechnology=1\naccess=1\nterritoryTarget=10\nshortMinHours=2\nshortMaxHours=12\nshortAmplitude=0.25\nlongMinHours=72\nlongMaxHours=336\nlongAmplitude=0.4\n# direction,sector,base,min,max,unitsPerDay,weight,chunkEquivalent,stable\n");
-        for(var g:Market.defaults())b.append("good.").append(g.id().replace(":","\\:")).append('=').append(g.direction()).append(',').append(g.sector()).append(',').append(g.base()).append(',').append(g.min()).append(',').append(g.max()).append(',').append(g.unitsPerDay()).append(',').append(g.weight()).append(',').append(g.chunkEquivalent()).append(',').append(g.stable()).append('\n');return b.toString();
+        StringBuilder b=new StringBuilder("""
+            experimentalTrading=true
+            baseline=0
+            radius=64
+            dimensions=minecraft:overworld
+            dailyCap=240
+            ammFee=0.02
+            dailyCost=0.0001
+            trialMinutes=360
+            probeStep=0.08
+            shortMinHours=2
+            shortMaxHours=12
+            shortAmplitude=0.25
+            longMinHours=72
+            longMaxHours=336
+            longAmplitude=0.4
+            # direction,sector,initial,min,max,minutesPerEvent,initialItems,chunkEquivalent
+            """);
+        for(var g:Market.defaults())b.append("good.").append(g.id().replace(":","\\:")).append('=').append(row(g)).append('\n');
+        return b.toString();
     }
     public boolean quarantined(){return quarantined;}
     public void quarantine(){quarantined=true;}

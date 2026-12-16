@@ -39,8 +39,8 @@ public final class ScreenSmoke {
         inv.setItem(2,new ItemStack(BruzEconomy.DISPLAY_ITEM.get()));
         var vendor=new TerminalMenu.Vendor(1,inv,null,null,BlockPos.ZERO);
         var display=new TerminalMenu.Display(2,inv,null,null,BlockPos.ZERO);
-        var rows=List.of(row(Items.IRON_INGOT,4,74),row(Items.COPPER_INGOT,6,36),
-            row(Items.GOLD_INGOT,24,50),row(Items.COAL,3,82));
+        var rows=dev.bruz.economy.core.Market.defaults().stream().filter(g->!g.id().startsWith("tacz:")&&!BruzEconomy.item(g.id()).equals(Items.AIR))
+            .map(g->new Row(g.id(),new ItemStack(BruzEconomy.item(g.id())),g.direction()==dev.bruz.economy.core.Market.Direction.VENDOR_BUYS,g.base(),128)).toList();
         for(TerminalMenu menu:List.of(vendor,display)){
             boolean counter=menu==vendor;
             menu.board=new Board(menu.containerId,menu.session,1,System.currentTimeMillis(),false,
@@ -49,11 +49,14 @@ public final class ScreenSmoke {
             var screen=new ExchangeScreen(menu,inv,Component.literal(counter?"Bruz Central Exchange":"The Market Broker"));
             screen.init(mc,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight());
             if(counter){
-                // Select an inventory stack while payment is disabled, then supply an illustrative quote.
-                screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-280)/2+64,
-                        (mc.getWindow().getGuiScaledHeight()-238)/2+222,0);
+                var sorted=rows.stream().filter(Row::sell).sorted(Comparator.comparing(r->r.icon().getHoverName().getString(),String.CASE_INSENSITIVE_ORDER)).toList();
+                int index=sorted.indexOf(sorted.stream().filter(r->r.icon().is(Items.IRON_INGOT)).findFirst().orElseThrow());
+                screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+20+23*(index%8),
+                        (mc.getWindow().getGuiScaledHeight()-160)/2+52+21*(index/8),0);
+                screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+170,
+                        (mc.getWindow().getGuiScaledHeight()-160)/2+80,0);
                 menu.board=new Board(menu.containerId,menu.session,2,System.currentTimeMillis(),false,
-                        12480,Items.IRON_INGOT.toString(),64,64,211,"",rows);
+                        160,"minecraft:iron_ingot",64,64,38,"",rows);
             }
             var g=event.getGuiGraphics();
             // This callback follows the initial accessibility screen. Discard its retained text depth.
@@ -70,9 +73,5 @@ public final class ScreenSmoke {
         }
         BruzEconomy.LOG.info("BRUZ_SCREEN_TEST_PASSED");
         mc.stop();
-    }
-    private static Row row(Item item,int price,int filled){
-        return new Row(item.toString(),new ItemStack(item),"materials",true,price,price,64,filled,true,1.1,
-                List.of(4.0,4.8,4.2,5.1,4.8,5.6));
     }
 }

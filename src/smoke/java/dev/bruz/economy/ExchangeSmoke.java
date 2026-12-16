@@ -45,9 +45,20 @@ public final class ExchangeSmoke {
         var level=server.overworld();
         BlockPos pos=new BlockPos(0,120,0);
         level.getChunkAt(pos);
-        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),"bruzeconomy placevendor 0 120 0");
+
         var p=new ServerPlayer(server,level,new GameProfile(UUID.randomUUID(),"BruzSmoke"),ClientInformation.createDefault());
         p.setPos(.5,120,2);
+        var builder=new ServerPlayer(server,level,new GameProfile(UUID.randomUUID(),"Builder"),ClientInformation.createDefault()){
+            @Override public boolean isCreative(){return true;}
+        };
+        builder.setPos(.5,120,2);
+        var hit=new net.minecraft.world.phys.BlockHitResult(pos.getCenter(),net.minecraft.core.Direction.UP,pos,false);
+        for(ServerPlayer actor:new ServerPlayer[]{p,builder}){
+            var stack=new ItemStack(BruzEconomy.VENDOR_ITEM.get());
+            var ctx=new net.minecraft.world.item.context.BlockPlaceContext(actor,net.minecraft.world.InteractionHand.MAIN_HAND,stack,hit);
+            BruzEconomy.VENDOR_ITEM.get().place(ctx);
+            test.assertTrue(level.getBlockState(pos).is(BruzEconomy.VENDOR.get())==actor.isCreative(),"creative placement");
+        }
         var inv=p.getInventory();
         var vendor=new TerminalMenu.Vendor(1,inv,p,level,pos);
         p.containerMenu=vendor;
@@ -93,7 +104,10 @@ public final class ExchangeSmoke {
         }
         p.containerMenu=vendor;
         Settlement.execute(p,vendor,purchase);
-        test.assertTrue(inv.getItem(1).is(BruzEconomy.DISPLAY_ITEM.get()) && account.getBalance()==sale.total(),"broker purchase");
+        test.assertTrue(inv.getItem(1).is(BruzEconomy.DISPLAY_ITEM.get()) && account.getBalance()==300+sale.total()-purchase.total(),"broker purchase");
+        var state=level.getBlockState(pos);
+        test.assertTrue(!state.onDestroyedByPlayer(level,pos,p,false,level.getFluidState(pos)),"survival removed vendor");
+        test.assertTrue(state.onDestroyedByPlayer(level,pos,builder,false,level.getFluidState(pos)),"creative removal failed");
         p.setPos(16,120,16);
         test.assertTrue(!vendor.stillValid(p) && !display.stillValid(p),"distance check");
     }

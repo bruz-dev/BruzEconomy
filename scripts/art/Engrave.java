@@ -52,44 +52,17 @@ class Engrave {
     }
     static void frame()throws Exception{
         start(512,256);
-        relief(2,5,276,233,0xaca29c,0x5f5357,0x3a2f39);
-        relief(6,8,268,226,0xaa6236,0x462127,0x27161c);
-        for(int i=0;i<19;i++){
-            int y=10+12*i;
-            box(8,y,264,1,0x703b27);box(8,y+6,264,1,0x532528);box(8,y+9,264,1,0x301923);
-        }
-        relief(8,6,264,21,BRASS,0x432328,SHADOW);
-        relief(189,8,80,17,SHADOW,0x26171c,BRASS);
-        for(int i=0;i<6;i++)box(18+i,26+i,23-i*2,1,BRASS);
-        relief(17,2,25,26,LIGHT,0x752532,SHADOW);
-        gear(29,15,10);coin(23,15);coin(26,11);coin(26,8);
-        relief(152,27,85,16,SHADOW,0x22151b,BRASS);
-        rounded(155,30,6,6,LIGHT);box(157,31,2,4,EDGE);box(156,32,4,2,EDGE);
-        box(160,35,2,2,LIGHT);
-        relief(7,43,266,91,0xb37040,0x20161c,0x784633);
-        for(int i=0;i<4;i++){
-            int y=46+i*21;
-            rounded(10,y,260,20,0x684336);
-            rounded(11,y+1,258,18,0x352429);
-            rounded(13,y+1,18,18,0x21151c);
-            relief(203,y+1,65,19,0xa66a42,0x25191e,0x4a2d2a);
-        }
-        relief(7,131,266,22,0xb77647,0x392127,0x5e3025);
-        relief(52,155,176,80,0xcbab8a,0x87746a,0x42343b);
-        for(int i=0;i<36;i++){
-            int x=59+i%9*18,y=i<9?215:159+(i/9-1)*18;
-            box(x,y,18,18,0xffe1b6);box(x,y,17,17,0x3c2b30);
-            box(x+1,y+1,16,16,i<9?0x785b50:0x78645a);
-            box(x+1,y+1,16,1,0x604e48);
-        }
-        for(int x:new int[]{28,251}){
-            gear(x,215,16);gear(x,167,12);lamp(x-8,168);
-        }
-        for(int x:new int[]{0,270})for(int y:new int[]{4,39,146,226})cap(x,y);
-        for(int x:new int[]{47,223})for(int y:new int[]{151,227})cap(x,y);
-        relief(286,4,176,78,BRASS,0x281b20,SHADOW);
-        for(int y=24;y<60;y+=8)box(295,y,158,1,0x513234);
-        for(int x=295;x<454;x+=13)box(x,24,1,33,0x513234);
+        relief(1,2,206,158,0xa6998e,0x615055,0x443437);
+        relief(5,5,198,151,BRASS,0x37232a,SHADOW);
+        relief(7,6,194,18,0x965233,0x512a24,0x28181c);
+        relief(7,44,194,87,0x7b4838,0x26191f,0x633327);
+        for(int x:new int[]{0,198})for(int y:new int[]{1,149})cap(x,y);
+        coin(11,14);coin(13,10);
+        relief(348,118,22,20,0x865440,0x483035,0x291b21);
+        relief(372,118,22,20,LIGHT,0x885333,BRASS);
+        relief(398,118,56,16,SHADOW,0x211520,BRASS);
+        relief(348,145,105,16,SHADOW,0x211520,BRASS);
+        rounded(351,148,6,6,LIGHT);rounded(352,149,4,4,EDGE);box(356,153,2,2,LIGHT);
         relief(287,94,20,16,0xc58a56,0x58342c,0x301b21);
         relief(312,94,20,16,GLINT,0xf4c26b,BRASS);
         coin(345,99);coin(347,96);

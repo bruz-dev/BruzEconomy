@@ -15,7 +15,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class AnchorMixin {
     @Inject(method="setBlockState",at=@At("HEAD"),cancellable=true)
     private void bruzeconomy$guard(BlockPos pos,BlockState next,boolean moving,CallbackInfoReturnable<BlockState> result){
-        if(!BruzEconomy.guardCandidate(pos,next))return;
         var chunk=(LevelChunk)(Object)this;
         if(chunk.getLevel() instanceof ServerLevel level &&
                 BruzEconomy.preventWrite(level,pos,chunk.getBlockState(pos),next))

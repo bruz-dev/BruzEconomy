@@ -3,28 +3,33 @@ package dev.bruz.economy.core;
 import java.io.*;
 import java.util.*;
 
-/** Server-global policy state. No player accounts or Minecraft dependencies. Monetary values are spurs. */
+/** Server-thread virtual pools. Only commit and reconciliation change the real stock estimate. */
 public final class Market {
-    public static final int MAX_ORDER = 4096;
-    public static final long MAX_STOCK = 1_000_000_000_000L;
+    public static final int MAX_ORDER=4096;
+    public static final long MAX_STOCK=1_000_000_000_000L;
     public enum Direction { VENDOR_BUYS, VENDOR_SELLS }
-    public record Good(String id, Direction direction, String sector, int base, int min, int max,
-                       double unitsPerDay, double weight, int chunkEquivalent, boolean stable) {
-        public Good {
-            Objects.requireNonNull(id); Objects.requireNonNull(direction); Objects.requireNonNull(sector);
-            if (!id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+") || id.length()>128 || !sector.matches("[a-zA-Z0-9 _-]{1,32}") || min<1 || min>base || base>max || max>1_000_000 ||
-                !Double.isFinite(unitsPerDay) || unitsPerDay<0 || unitsPerDay>100_000 || !Double.isFinite(weight) || weight<=0 || weight>1000 || chunkEquivalent<0 || chunkEquivalent>25 ||
-                (direction==Direction.VENDOR_BUYS && (unitsPerDay<=0 || chunkEquivalent!=0))) throw new IllegalArgumentException("invalid good: "+id);
-        }
-    }
-    public record Policy(int moneyPerParticipant, int dailyCap, double correction, double decay, double sensitivity, double maxChange, double technology, double access, double territoryTarget) {
+    static boolean range(double v,double lo,double hi){return Double.isFinite(v)&&v>=lo&&v<=hi;}
+    public record Policy(int dailyCap,double fee,double cost,int trialMinutes,double step){
         public Policy {
-            if(moneyPerParticipant<1 || moneyPerParticipant>1_000_000 || dailyCap<1 || dailyCap>1_000_000 ||
-               !range(correction,0,1) || !range(decay,0.01,10) || !range(sensitivity,0,1) || !range(maxChange,0,0.2) ||
-               !range(technology,0.5,4) || !range(access,0.5,2) || !range(territoryTarget,0,100)) throw new IllegalArgumentException("invalid policy");
+            if(dailyCap<1||dailyCap>1000000||!range(fee,0,1)||!range(cost,0,1)||
+               trialMinutes<1||trialMinutes>10080||!range(step,0,.3))throw new IllegalArgumentException("LP settings");
         }
     }
-    private static boolean range(double x,double lo,double hi){return Double.isFinite(x)&&x>=lo&&x<=hi;}
+    public static final Policy DEFAULT=new Policy(240,.02,.0001,360,.08);
+    public record Good(String id,Direction direction,String sector,double base,double min,double max,
+                       double intervalMinutes,double depth,int chunkEquivalent){
+        public Good {
+            if(!id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")||id.length()>128||direction==null||
+               !sector.matches("[a-zA-Z0-9 _-]{1,32}")||!range(min,direction==Direction.VENDOR_SELLS?1:.001,base)||
+               !range(base,min,max)||!range(max,base,1000000)||!range(intervalMinutes,.1,1e9)||
+               !range(depth,32,1000000)||chunkEquivalent<0||chunkEquivalent>25)
+                throw new IllegalArgumentException("Invalid pool "+id);
+        }
+        boolean sell(){return direction==Direction.VENDOR_BUYS;}
+    }
+    public record Quote(long revision,String id,Direction direction,int requested,int accepted,long total){}
+    public record View(String id,Direction direction,String sector,double marginal,int remaining,long volume,
+                       double items,double currency,double profit){}
     public record Events(int shortMin,int shortMax,double shortAmplitude,int longMin,int longMax,double longAmplitude) {
         public Events {
             if(shortMin<2 || shortMax<shortMin || shortMax>48 || longMin<48 || longMax<longMin ||
@@ -34,230 +39,227 @@ public final class Market {
     }
     private Events events=new Events(2,12,.25,72,336,.4);
     void configureEvents(Events settings){events=settings;}
-    public static final Policy DEFAULT = new Policy(5000,1500,.1,2,.2,.1,1,1,10);
-    private static final class Entry {
-        final Good good; double price, flow, saturation, demand=1, carry; long q, budget, volume;
-        final ArrayDeque<Double> history=new ArrayDeque<>();
-        Entry(Good g){good=g;price=g.base;}
-    }
-    public record Quote(long revision, String id, Direction direction, int requested, int accepted, long total) {}
-    public record View(String id, Direction direction, double reference, double marginal, long remaining, long budget, long volume, double demand,
-                       String sector, double event, int fulfilled, boolean available, List<Double> history) {}
-    private final Policy policy;
-    private final TreeMap<String,Entry> entries=new TreeMap<>();
-    private final double[] activity=new double[168];
-    private final long seed;
-    private long baseline;
-    private boolean opened;
-    public double population(){return population;}
-    public double activeHours(){return Arrays.stream(activity).sum();}
-    public long chunks(){return entries.values().stream().mapToLong(e->e.volume*e.good.chunkEquivalent).sum();}
-    public synchronized void reconcile(long stock){
-        if(stock<0 || stock>MAX_STOCK)throw new IllegalArgumentException("Stock outside supported range");
-        baseline=Math.subtractExact(stock,Math.subtractExact(issued,burned));
-        revision++;
-    }
-    // A single working reserve for the first active session. Never repeat on reconnect or reload.
-    public synchronized boolean openReserve(){
-        if(opened || budget!=0 || issued!=0 || population>=.001)return false;
-        opened=true;
-        population=1;
-        epi=StrictMath.sqrt(policy.technology*policy.access);
-        long cap=(long)Math.min(MAX_STOCK-money(),policy.dailyCap*epi/4);
-        double weights=entries.values().stream().filter(e->e.good.direction==Direction.VENDOR_BUYS).mapToDouble(e->e.good.weight).sum();
-        for(Entry e:entries.values())if(e.good.direction==Direction.VENDOR_BUYS){
-            e.demand=Math.max(1,e.good.unitsPerDay*epi);
-            e.budget=(long)(cap*e.good.weight/weights);
-            budget+=e.budget;
-        }
-        revision++;
-        return true;
-    }
-    private long hour, revision, issued, burned, budget, hourlyBurn;
-    private double population, epi, sinks, rate, carry, territoryFlow;
-    private boolean territorySaturated=true; // no reliable capacity observation: never discount territory automatically
-    public Market(Policy p, Collection<Good> goods,long baseline,long seed){
-        policy=Objects.requireNonNull(p);this.seed=seed;this.baseline=baseline;
-        if(baseline<0||baseline>MAX_STOCK||goods.isEmpty()||goods.size()>512)throw new IllegalArgumentException("baseline/catalogue");
-        for(Good g:goods)if(entries.putIfAbsent(g.id,new Entry(g))!=null)throw new IllegalArgumentException("duplicate "+g.id);
-    }
     public static List<Good> defaults(){return List.of(
-        new Good("bruzfactions:claimblock",Direction.VENDOR_SELLS,"territory",100,25,500,0,1,1,false),
-        new Good("bruzfactions:large_claimblock",Direction.VENDOR_SELLS,"territory",2000,500,10000,0,1,25,false),
-        new Good("bruzterrain:prospector",Direction.VENDOR_SELLS,"exploration",500,100,2500,.1,1,0,true),
-        new Good("bruzeconomy:market_display",Direction.VENDOR_SELLS,"information",300,100,1000,.1,1,0,true),
-        new Good("tacz:glock_17",Direction.VENDOR_SELLS,"equipment",800,400,1600,.08,1,0,false),
-        new Good("tacz:ak47",Direction.VENDOR_SELLS,"equipment",2000,1200,5000,.05,1,0,false),
-        new Good("minecraft:iron_ingot",Direction.VENDOR_BUYS,"metals",4,1,30,100,2,0,false),
-        new Good("minecraft:copper_ingot",Direction.VENDOR_BUYS,"metals",3,1,20,80,1,0,false),
-        new Good("create:zinc_ingot",Direction.VENDOR_BUYS,"metals",4,1,30,80,1,0,false),
-        new Good("create:brass_ingot",Direction.VENDOR_BUYS,"components",8,1,60,40,2,0,false),
-        new Good("create:precision_mechanism",Direction.VENDOR_BUYS,"components",30,2,180,8,1,0,false),
-        new Good("minecraft:wheat",Direction.VENDOR_BUYS,"agriculture",2,1,15,100,2,0,false),
-        new Good("minecraft:carrot",Direction.VENDOR_BUYS,"agriculture",2,1,15,80,1,0,false),
-        new Good("minecraft:coal",Direction.VENDOR_BUYS,"fuel",3,1,20,80,2,0,false),
-        new Good("minecraft:glass",Direction.VENDOR_BUYS,"construction",2,1,15,80,2,0,false),
-        new Good("minecraft:redstone",Direction.VENDOR_BUYS,"electrical",3,1,25,60,2,0,false),
-        new Good("minecraft:gold_ingot",Direction.VENDOR_BUYS,"metals",16,2,96,16,2,0,false),
-        new Good("minecraft:diamond",Direction.VENDOR_BUYS,"specialist",32,4,200,6,2,0,false),
-        new Good("minecraft:paper",Direction.VENDOR_BUYS,"agriculture",2,1,8,64,1,0,false),
-        new Good("minecraft:brick",Direction.VENDOR_BUYS,"construction",3,1,15,64,1,0,false),
-        new Good("minecraft:blaze_powder",Direction.VENDOR_BUYS,"fuel",5,1,24,48,1,0,false),
-        new Good("create:electron_tube",Direction.VENDOR_BUYS,"electrical",12,2,72,24,2,0,false),
-        new Good("create:sturdy_sheet",Direction.VENDOR_BUYS,"components",14,2,90,24,2,0,false),
-        new Good("create:andesite_alloy",Direction.VENDOR_BUYS,"construction",5,1,25,64,1,0,false),
-        new Good("minecraft:quartz",Direction.VENDOR_BUYS,"specialist",4,1,30,50,1,0,false));}
-    public synchronized long money(){return Math.addExact(baseline,Math.subtractExact(issued,burned));}
-    public synchronized long issued(){return issued;}
-    public synchronized long burned(){return burned;}
-    public synchronized long budget(){return budget;}
-    public synchronized long hour(){return hour;}
-    public synchronized double epi(){return epi;}
-    public double saturation(String id){return entries.get(id).saturation;}
-    public double issuanceRate(){return rate;}
-    public synchronized double target(){return policy.moneyPerParticipant*epi;}
-    public synchronized void territorySaturated(boolean unknownOrFull){territorySaturated=unknownOrFull;}
-    // A replayable sector-correlated triangular disturbance. Randomized period and amplitude per sector/layer.
-    private long mix(long z){z=(z^(z>>>30))*0xbf58476d1ce4e5b9L;z=(z^(z>>>27))*0x94d049bb133111ebL;return z^(z>>>31);}
-    private double layer(String sector,int min,int span,double amplitude,long salt){
-        long key=mix(seed^sector.hashCode()^salt);int period=min+(int)Math.floorMod(key,span);
-        long cycle=hour/period;double phase=(hour%period)/(double)period;
-        double a=((mix(key^cycle)>>>11)*0x1.0p-53*2-1)*amplitude;
-        return 1+a*(1-Math.abs(2*phase-1));
-    }
-    private double disturbance(Entry e){
-        return layer(e.good.sector,events.longMin,1+events.longMax-events.longMin,events.longAmplitude,23)
-            *layer(e.good.sector,events.shortMin,1+events.shortMax-events.shortMin,events.shortAmplitude,81);
-    }
-    private static double clamp(double x,double lo,double hi){return Math.max(lo,Math.min(hi,x));}
-    /** Advance exactly one active server-hour; activeHours is aggregate non-idle player-hours in that hour. */
-    public synchronized void advance(double activeHours){
-        if(!range(activeHours,0,10000))throw new IllegalArgumentException("activity");
-        activity[(int)(hour%168)]=activeHours; hour++; revision++;
-        double sample=Arrays.stream(activity).sum()/(4*Math.min(7,1+(hour-1)/24)); // 7 days * 4 normalized hours/day
-        population+=.125*(sample-population);
-        epi=population*StrictMath.sqrt(policy.technology*policy.access);
-        sinks+=.03*(hourlyBurn*24.0-sinks);hourlyBurn=0;
-        if(epi<.001){rate=0;budget=0;carry=0;for(Entry e:entries.values()){e.budget=0;e.carry=0;}return;}
-        double cap=policy.dailyCap*epi;
-        double error=target()-money();if(Math.abs(error)<target()*.05)error=0;
-        rate=clamp(sinks+policy.correction*error,0,cap);
-        long reserve=(long)Math.floor(Math.min(MAX_STOCK-money(),cap/4));
-        double fresh=rate/24+carry;long add=(long)Math.floor(fresh);carry=fresh-add;
-        budget=Math.min(reserve,Math.addExact(budget,add));
-        double weight=0;
-        for(Entry e:entries.values())if(e.good.direction==Direction.VENDOR_BUYS){e.demand=Math.max(1,e.good.unitsPerDay*epi*disturbance(e));weight+=e.good.weight*disturbance(e);}
-        for(Entry e:entries.values()){
-            if(e.good.direction==Direction.VENDOR_BUYS){
-                double share=e.good.weight*disturbance(e)/weight;
-                double alloc=add*share+e.carry;long grant=(long)Math.floor(alloc);e.carry=alloc-grant;
-                e.budget=Math.min((long)Math.floor(reserve*share),Math.addExact(e.budget,grant));
-                e.q=Math.max(0,e.q-Math.max(1,(long)Math.floor(e.demand/24)));
-                e.saturation=.95*e.saturation+.05*((e.budget<Math.ceil(marginal(e,e.q))||budget<Math.ceil(marginal(e,e.q))||(remaining(e)==0&&e.q>0))?1:0);
-            }
-            if(hour%6==0){
-                if(e.history.size()==12)e.history.removeFirst();
-                e.history.addLast(e.price);
-            }
-            e.flow*=StrictMath.exp(-1.0/72);
+        new Good("bruzfactions:claimblock",Direction.VENDOR_SELLS,"territory",16,4,80,144,256,1),
+        new Good("bruzfactions:large_claimblock",Direction.VENDOR_SELLS,"territory",480,120,2400,3600,1920,25),
+        new Good("bruzterrain:prospector",Direction.VENDOR_SELLS,"exploration",80,16,400,14400,320,0),
+        new Good("bruzeconomy:market_display",Direction.VENDOR_SELLS,"information",48,16,160,14400,256,0),
+        new Good("tacz:glock_17",Direction.VENDOR_SELLS,"equipment",128,64,256,18000,512,0),
+        new Good("tacz:ak47",Direction.VENDOR_SELLS,"equipment",320,192,800,28800,1280,0),
+        new Good("minecraft:iron_ingot",Direction.VENDOR_BUYS,"metals",0.64,0.16,4.8,14.4,800,0),
+        new Good("minecraft:copper_ingot",Direction.VENDOR_BUYS,"metals",0.48,0.16,3.2,18,640,0),
+        new Good("create:zinc_ingot",Direction.VENDOR_BUYS,"metals",0.64,0.16,4.8,18,640,0),
+        new Good("create:brass_ingot",Direction.VENDOR_BUYS,"components",1.28,0.16,9.6,36,320,0),
+        new Good("create:precision_mechanism",Direction.VENDOR_BUYS,"components",4.8,0.32,28.8,180,256,0),
+        new Good("minecraft:wheat",Direction.VENDOR_BUYS,"agriculture",0.32,0.16,2.4,14.4,800,0),
+        new Good("minecraft:carrot",Direction.VENDOR_BUYS,"agriculture",0.32,0.16,2.4,18,640,0),
+        new Good("minecraft:coal",Direction.VENDOR_BUYS,"fuel",0.48,0.16,3.2,18,640,0),
+        new Good("minecraft:glass",Direction.VENDOR_BUYS,"construction",0.32,0.16,2.4,18,640,0),
+        new Good("minecraft:redstone",Direction.VENDOR_BUYS,"electrical",0.48,0.16,4,24,480,0),
+        new Good("minecraft:gold_ingot",Direction.VENDOR_BUYS,"metals",2.56,0.32,15.36,90,256,0),
+        new Good("minecraft:diamond",Direction.VENDOR_BUYS,"specialist",5.12,0.64,32,240,256,0),
+        new Good("minecraft:paper",Direction.VENDOR_BUYS,"agriculture",0.32,0.16,1.28,22.5,512,0),
+        new Good("minecraft:brick",Direction.VENDOR_BUYS,"construction",0.48,0.16,2.4,22.5,512,0),
+        new Good("minecraft:blaze_powder",Direction.VENDOR_BUYS,"fuel",0.8,0.16,3.84,30,384,0),
+        new Good("create:electron_tube",Direction.VENDOR_BUYS,"electrical",1.92,0.32,11.52,60,256,0),
+        new Good("create:sturdy_sheet",Direction.VENDOR_BUYS,"components",2.24,0.32,14.4,60,256,0),
+        new Good("create:andesite_alloy",Direction.VENDOR_BUYS,"construction",0.8,0.16,4,22.5,512,0),
+        new Good("minecraft:quartz",Direction.VENDOR_BUYS,"specialist",0.64,0.16,4.8,28.8,400,0));}
+    private static final class Pool {
+        final Good good;
+        double a,k,capital,profit,firstProfit,probe;
+        long volume,turnover;
+        int elapsed;
+        Pool(Good g){good=g;a=g.depth;k=a*a*g.base;}
+        double b(){return k/a;}
+        double price(){return b()/a;}
+        double limit(boolean sell){
+            return sell?Math.sqrt(k/good.min)-a:a-Math.sqrt(k/good.max);
         }
-        // Reserve belongs to the global market, not independently to each commodity.
-        long allocated=0; for(Entry e:entries.values())allocated=Math.addExact(allocated,e.budget);
-        if(allocated>budget){long excess=allocated-budget;for(Entry e:entries.descendingMap().values()){long take=Math.min(excess,e.budget);e.budget-=take;excess-=take;if(excess==0)break;}}
-        territoryFlow*=StrictMath.exp(-1.0/72);
-        if(hour%6==0&&hour>=24&&population>=.25){
-            double targetTerritory=population*policy.territoryTarget*3;
-            for(Entry e:entries.values()){
-                if(e.good.stable)continue;
-                double expected=e.good.direction==Direction.VENDOR_BUYS?e.demand*3:e.good.unitsPerDay*population*3;
-                double actual=e.flow;
-                if(e.good.chunkEquivalent>0){expected=targetTerritory;actual=territoryFlow;if(territorySaturated&&actual<expected)continue;}
-                if(expected<1)continue;
-                double ratio=(actual+1)/(expected+1);
-                if(e.good.direction==Direction.VENDOR_BUYS){if(e.saturation>.05||e.budget<Math.ceil(marginal(e,e.q))||budget<Math.ceil(marginal(e,e.q))){if(ratio<1)continue;}ratio=1/ratio;}
-                if(ratio>.85&&ratio<1.15)continue;
-                double step=clamp(policy.sensitivity*StrictMath.log(ratio),StrictMath.log1p(-policy.maxChange),StrictMath.log1p(policy.maxChange));
-                e.price=clamp(e.price*StrictMath.exp(step),e.good.min,e.good.max);
+        // Scale both reserves together. Only the LP may change k.
+        void scale(double factor){
+            double next=Math.clamp(a*factor,Math.max(16,good.depth/8),good.depth*8);
+            double ratio=next/a;
+            k*=ratio*ratio;
+            a=next;
+        }
+        void observe(Policy policy,SplittableRandom random){
+            capital+=2*b();
+            if(++elapsed<policy.trialMinutes)return;
+            profit=(policy.fee*turnover*1440-policy.cost*capital)/elapsed;
+            turnover=0;capital=0;elapsed=0;
+            if(policy.step==0)return;
+            // Paired random perturbation. Compare absolute spurs/day, never return on capital.
+            if(probe==0){
+                firstProfit=profit;
+                double before=a;
+                scale(Math.exp(random.nextBoolean()?policy.step:-policy.step));
+                probe=Math.log(a/before);
+            }else{
+                double direction=Math.signum(profit-firstProfit)*Math.signum(probe);
+                scale(Math.exp(-probe+direction*policy.step*.5));
+                probe=0;
             }
         }
     }
-    private double marginal(Entry e,long q){return e.price*StrictMath.exp(-policy.decay*q/e.demand);}
-    private long remaining(Entry e){
-        if(e.price<=e.good.min)return 0;
-        long limit=(long)Math.floor(e.demand/policy.decay*StrictMath.log(e.price/e.good.min));
-        return Math.max(0,Math.min(100_000_000L,limit)-e.q);
+    private final TreeMap<String,Pool> pools=new TreeMap<>();
+    private final Policy policy;
+    private final long seed;
+    private long baseline,minute,revision,issued,burned,budget;
+    private double carry;
+    private boolean opened;
+    public Market(Policy p,Collection<Good> goods,long initial,long seed){
+        if(initial<0||initial>MAX_STOCK||goods.isEmpty()||goods.size()>512)throw new IllegalArgumentException("stock/catalogue");
+        policy=p;baseline=initial;this.seed=seed;
+        for(Good g:goods)if(pools.put(g.id,new Pool(g))!=null)throw new IllegalArgumentException("duplicate "+g.id);
     }
-    private long cumulative(Entry e,long q){return (long)Math.floor(-e.price*e.demand/policy.decay*StrictMath.expm1(-policy.decay*q/e.demand));}
-    private long payout(Entry e,int n){return cumulative(e,Math.addExact(e.q,n))-cumulative(e,e.q);}
-    public synchronized Quote quote(String id,int quantity){
-        Entry e=entries.get(id);if(e==null||quantity<1||quantity>MAX_ORDER)throw new IllegalArgumentException("unknown good or quantity");
-        if(e.good.direction==Direction.VENDOR_SELLS){long total=Math.multiplyExact(Math.max(1,Math.round(e.price)),quantity);return new Quote(revision,id,e.good.direction,quantity,quantity,total);}
-        int lo=0,hi=(int)Math.min(quantity,remaining(e));long funds=Math.min(Math.min(budget,e.budget),MAX_STOCK-money());
-        while(lo<hi){int mid=(lo+hi+1)>>>1;if(payout(e,mid)<=funds)lo=mid;else hi=mid-1;}
-        long total=payout(e,lo);if(total<=0)lo=0;
-        return new Quote(revision,id,e.good.direction,quantity,lo,total);
+    public long money(){return Math.addExact(baseline,Math.subtractExact(issued,burned));}
+    public long budget(){return budget;}
+    public long hour(){return minute/60;}
+    public long issued(){return issued;}
+    public long burned(){return burned;}
+    public void reconcile(long stock){
+        if(stock<0||stock>MAX_STOCK)throw new IllegalArgumentException("stock");
+        baseline=Math.subtractExact(stock,Math.subtractExact(issued,burned));revision++;
     }
-    /** Only after external settlement preflight. Caller must journal external side effects; no player balances stored here. */
-    public synchronized void commit(Quote q,boolean partialConsent){
-        if(q==null||!quote(q.id,q.requested).equals(q)||q.accepted==0||q.total<=0||(!partialConsent&&q.accepted!=q.requested))throw new IllegalStateException("stale or unaccepted quote");
-        Entry e=entries.get(q.id);
-        long nextVolume=Math.addExact(e.volume,q.accepted);
-        if(q.direction==Direction.VENDOR_BUYS){long nextIssued=Math.addExact(issued,q.total);budget-=q.total;e.budget-=q.total;e.q+=q.accepted;issued=nextIssued;}
-        else {if(q.total>money())throw new IllegalStateException("money estimate exhausted; reconcile");long nextBurn=Math.addExact(burned,q.total);long nextHourly=Math.addExact(hourlyBurn,q.total);burned=nextBurn;hourlyBurn=nextHourly;territoryFlow+=q.accepted*e.good.chunkEquivalent;}
-        e.volume=nextVolume;e.flow+=q.accepted;revision++;
+    public boolean openReserve(){
+        if(opened)return false;
+        opened=true;budget=policy.dailyCap/4;revision++;return true;
     }
-    public synchronized List<View> views(){return entries.values().stream().map(e->new View(e.good.id,e.good.direction,e.price,e.good.direction==Direction.VENDOR_BUYS?marginal(e,e.q):Math.round(e.price),e.good.direction==Direction.VENDOR_BUYS?remaining(e):Long.MAX_VALUE,e.budget,e.volume,e.demand,e.good.sector,
-        e.good.direction==Direction.VENDOR_BUYS?disturbance(e):1,
-        e.good.direction==Direction.VENDOR_SELLS?0:(int)Math.round(100.0*e.q/Math.max(1,e.q+remaining(e))),
-        quote(e.good.id,1).accepted()>0,List.copyOf(e.history))).toList();}
-    /** Preserve counters and settled demand. Added goods start unfunded, removed budgets expire. */
-    public synchronized Market reconfigure(Policy policy,List<Good> goods){
-        Market next=new Market(policy,goods,0,seed);
-        next.baseline=baseline;
-        next.hour=hour; next.revision=revision+1; next.opened=opened;
-        next.issued=issued; next.burned=burned; next.hourlyBurn=hourlyBurn;
-        next.population=population; next.epi=epi; next.sinks=sinks;
-        next.territoryFlow=territoryFlow; next.territorySaturated=territorySaturated;
-        System.arraycopy(activity,0,next.activity,0,activity.length);
-        for(Entry n:next.entries.values()){
-            Entry old=entries.get(n.good.id);
+    private double layer(String sector,int min,int max,double amplitude,long salt){
+        var rng=new SplittableRandom(seed^sector.hashCode()^salt);
+        long period=60L*rng.nextInt(min,max+1);
+        double phase=(minute%period)/(double)period;
+        double peak=new SplittableRandom(rng.nextLong()^(minute/period)).nextDouble()*2-1;
+        return 1+amplitude*peak*(1-Math.abs(2*phase-1));
+    }
+    // Sum independent Poisson increments to avoid exp underflow. Stop at the price boundary.
+    static int poisson(double mean,int limit,SplittableRandom random){
+        int count=0;
+        while(mean>0 && count<limit){
+            double part=Math.min(30,mean),threshold=Math.exp(-part),product=1;
+            mean-=part;
+            while(count<limit && (product*=random.nextDouble())>threshold)count++;
+        }
+        return count;
+    }
+    public void tickMinute(int active){
+        if(active<0||active>100000)throw new IllegalArgumentException("population");
+        minute++;
+        if(active==0)return;
+        openReserve();
+        double grant=policy.dailyCap*(double)active/1440+carry;
+        carry=grant-Math.floor(grant);
+        budget=Math.min((long)policy.dailyCap*active/4,budget+(long)grant);
+        for(Pool p:pools.values()){
+            Good g=p.good;
+            double rate=active/g.intervalMinutes*layer(g.sector,events.shortMin(),events.shortMax(),events.shortAmplitude(),23)
+                *layer(g.sector,events.longMin(),events.longMax(),events.longAmplitude(),81);
+            var random=new SplittableRandom(seed+minute*0x9e3779b97f4a7c15L+g.id.hashCode());
+            int n=poisson(rate,(int)p.limit(!g.sell()),random);
+            p.a+=g.sell()?-n:n;
+            p.observe(policy,random.split());
+        }
+        revision++;
+    }
+    // Round the two reserve endpoints, so adjacent orders telescope exactly.
+    private static long amount(Pool p,int n){
+        return Math.abs(Math.round(p.k/(p.a+(p.good.sell()?n:-n)))-Math.round(p.b()));
+    }
+    public Quote quote(String id,int count){
+        Pool p=pools.get(id);
+        if(p==null||count<1||count>MAX_ORDER)throw new IllegalArgumentException("order");
+        boolean sell=p.good.sell();
+        int lo=0,hi=Math.min(count,(int)Math.max(0,p.limit(sell)));
+        long funds=sell?Math.min(budget,MAX_STOCK-money()):Integer.MAX_VALUE;
+        while(lo<hi){
+            int mid=(lo+hi+1)/2;
+            if(amount(p,mid)<=funds)lo=mid;else hi=mid-1;
+        }
+        long total=amount(p,lo);
+        return new Quote(revision,id,p.good.direction,count,total==0?0:lo,total);
+    }
+    public void commit(Quote q,boolean allowPartial){
+        if(q==null||!quote(q.id,q.requested).equals(q)||q.accepted==0||(!allowPartial&&q.accepted!=q.requested))
+            throw new IllegalStateException("Invalid or stale quote");
+        Pool p=pools.get(q.id);
+        long volume=Math.addExact(p.volume,q.accepted),turnover=Math.addExact(p.turnover,q.total);
+        if(p.good.sell()){
+            issued=Math.addExact(issued,q.total);budget-=q.total;p.a+=q.accepted;
+        }else{
+            if(q.total>money())throw new IllegalStateException("Stock exhausted");
+            burned=Math.addExact(burned,q.total);p.a-=q.accepted;
+        }
+        p.volume=volume;p.turnover=turnover;revision++;
+    }
+    public List<View> views(){
+        return pools.values().stream().map(p->new View(p.good.id,p.good.direction,p.good.sector,p.price(),
+            quote(p.good.id,MAX_ORDER).accepted,p.volume,p.a,p.b(),p.profit)).toList();
+    }
+    public Market reconfigure(Policy next,List<Good> goods){
+        Market m=new Market(next,goods,0,seed);
+        m.baseline=baseline;m.minute=minute;m.opened=opened;m.revision=revision+1;m.issued=issued;m.burned=burned;
+        m.budget=Math.min(budget,(long)next.dailyCap*100000/4);m.carry=carry;
+        for(Pool p:m.pools.values()){
+            Pool old=pools.get(p.good.id);
             if(old==null)continue;
-            if(old.good.direction!=n.good.direction)throw new IllegalArgumentException("Direction reversal prohibited");
-            n.price=clamp(n.good.stable?n.good.base:old.price,n.good.min,n.good.max);
-            n.flow=old.flow; n.saturation=old.saturation; n.demand=old.demand;
-            n.q=old.q; n.budget=old.budget; n.volume=old.volume;
-            next.budget+=n.budget;
-            if(n.good.equals(old.good))n.history.addAll(old.history);
+            if(old.good.direction!=p.good.direction)throw new IllegalArgumentException("Direction reversal");
+            p.volume=old.volume;
+            if(p.good.equals(old.good)&&next.equals(policy))m.pools.put(p.good.id,old);
+            else if(p.good.base==old.good.base){
+                p.a=old.a;p.k=Math.clamp(old.price(),p.good.min,p.good.max)*p.a*p.a;
+                p.scale(p.good.depth/old.good.depth);
+            }
         }
-        return next;
+        return m;
     }
-    /** Versioned, catalogue-bound snapshot; outer storage must atomically replace the file. */
-    public synchronized void write(DataOutput out)throws IOException{
-        out.writeInt(2);out.writeBoolean(opened);out.writeUTF(policy.toString());out.writeLong(seed);out.writeLong(baseline);out.writeLong(hour);out.writeLong(revision);out.writeLong(issued);out.writeLong(burned);out.writeLong(budget);out.writeLong(hourlyBurn);
-        for(double d:new double[]{population,epi,sinks,rate,carry,territoryFlow})out.writeDouble(d);out.writeBoolean(territorySaturated);for(double d:activity)out.writeDouble(d);
-        out.writeInt(entries.size());for(Entry e:entries.values()){out.writeUTF(e.good.toString());for(double d:new double[]{e.price,e.flow,e.saturation,e.demand,e.carry})out.writeDouble(d);out.writeLong(e.q);out.writeLong(e.budget);out.writeLong(e.volume);out.writeByte(e.history.size());for(double price:e.history)out.writeDouble(price);}
+    public void write(DataOutput out)throws IOException{
+        out.writeInt(3);out.writeBoolean(opened);out.writeUTF(policy.toString());
+        for(long v:new long[]{seed,baseline,minute,revision,issued,burned,budget})out.writeLong(v);
+        out.writeDouble(carry);out.writeInt(pools.size());
+        for(Pool p:pools.values()){
+            out.writeUTF(p.good.toString());
+            for(double v:new double[]{p.a,p.k,p.capital,p.profit,p.firstProfit,p.probe})out.writeDouble(v);
+            out.writeLong(p.volume);out.writeLong(p.turnover);out.writeInt(p.elapsed);
+        }
     }
     public static Market read(DataInput in,Policy policy,Collection<Good> goods)throws IOException{
-        int version=in.readInt();
-        boolean opened=version==1||in.readBoolean();
-        if((version!=1&&version!=2)||!in.readUTF().equals(policy.toString()))throw new IOException("schema/policy mismatch");
-        long seed=in.readLong(),baseline=in.readLong();Market m=new Market(policy,goods,0,seed);m.baseline=baseline;m.opened=opened;
-        m.hour=in.readLong();m.revision=in.readLong();m.issued=in.readLong();m.burned=in.readLong();m.budget=in.readLong();m.hourlyBurn=in.readLong();
-        m.population=in.readDouble();m.epi=in.readDouble();m.sinks=in.readDouble();m.rate=in.readDouble();m.carry=in.readDouble();m.territoryFlow=in.readDouble();m.territorySaturated=in.readBoolean();
-        for(int i=0;i<168;i++){m.activity[i]=in.readDouble();if(!range(m.activity[i],0,10000))throw new IOException("activity");}
-        if(in.readInt()!=m.entries.size()||m.hour<0||m.revision<m.hour||m.issued<0||m.burned<0||m.budget<0||m.hourlyBurn<0||!range(m.money(),0,MAX_STOCK)||!range(m.population,0,60000)||!range(m.epi,0,200000)||!range(m.sinks,0,MAX_STOCK)||!range(m.rate,0,MAX_STOCK)||!range(m.carry,0,1)||!range(m.territoryFlow,0,MAX_STOCK))throw new IOException("invalid state");
-        for(Entry e:m.entries.values()){if(!in.readUTF().equals(e.good.toString()))throw new IOException("catalogue mismatch");e.price=in.readDouble();e.flow=in.readDouble();e.saturation=in.readDouble();e.demand=in.readDouble();e.carry=in.readDouble();e.q=in.readLong();e.budget=in.readLong();e.volume=in.readLong();
-            if(version==2){
-                int n=in.readUnsignedByte();
-                if(n>12)throw new IOException("history size");
-                for(int i=0;i<n;i++){
-                    double value=in.readDouble();
-                    if(!range(value,e.good.min,e.good.max))throw new IOException("history price");
-                    e.history.add(value);
-                }
+        int v=in.readInt();
+        if(v<1||v>3)throw new IOException("Unknown schema");
+        boolean opened=v==1||in.readBoolean();
+        String saved=in.readUTF();
+        if(v==3&&!saved.equals(policy.toString()))throw new IOException("Policy changed. Restore config and use reload");
+        Market m=new Market(policy,goods,0,in.readLong());
+        m.opened=opened;m.baseline=in.readLong();m.minute=in.readLong();m.revision=in.readLong();
+        m.issued=in.readLong();m.burned=in.readLong();m.budget=in.readLong();
+        if(m.minute<0||m.issued<0||m.burned<0||m.budget<0||!range(m.money(),0,MAX_STOCK))throw new IOException("Invalid ledger");
+        if(v<3){
+            // Retire the old feedback state. No real balances are converted.
+            m.minute=Math.multiplyExact(m.minute,60);m.budget=Math.min(m.budget,policy.dailyCap/4);
+            m.opened|=m.minute>0||m.issued>0;
+            in.readLong();for(int i=0;i<6;i++)in.readDouble();in.readBoolean();
+            for(int i=0;i<168;i++)in.readDouble();
+            int count=in.readInt();
+            if(count<1||count>512)throw new IOException("Old catalogue");
+            for(int i=0;i<count;i++){
+                String desc=in.readUTF();
+                for(int j=0;j<7;j++)in.readLong();
+                long volume=in.readLong();
+                for(Pool p:m.pools.values())if(desc.startsWith("Good[id="+p.good.id+","))p.volume=volume;
+                if(v==2)for(int n=in.readUnsignedByte();n>0;n--)in.readDouble();
             }
-            if(!range(e.price,e.good.min,e.good.max)||!range(e.flow,0,MAX_STOCK)||!range(e.saturation,0,1)||!range(e.demand,1,MAX_STOCK)||!range(e.carry,0,1)||e.q<0||e.q>100_000_000||e.budget<0||e.volume<0)throw new IOException("entry state");}
-        long allocated=0; for(Entry e:m.entries.values())allocated=Math.addExact(allocated,e.budget);if(allocated>m.budget)throw new IOException("allocation exceeds budget");
+            return m;
+        }
+        m.carry=in.readDouble();
+        if(!range(m.carry,0,1)||in.readInt()!=m.pools.size())throw new IOException("Catalogue mismatch");
+        for(Pool p:m.pools.values()){
+            if(!in.readUTF().equals(p.good.toString()))throw new IOException("Pool settings changed. Restore config and use reload");
+            p.a=in.readDouble();p.k=in.readDouble();p.capital=in.readDouble();p.profit=in.readDouble();
+            p.firstProfit=in.readDouble();p.probe=in.readDouble();p.volume=in.readLong();p.turnover=in.readLong();p.elapsed=in.readInt();
+            if(!range(p.a,.000001,1e10)||!range(p.price(),p.good.min*.999999,p.good.max*1.000001)||
+                !Double.isFinite(p.capital+p.profit+p.firstProfit+p.probe)||p.volume<0||p.turnover<0||p.elapsed<0||p.elapsed>=policy.trialMinutes)
+                throw new IOException("Invalid pool");
+        }
         return m;
     }
 }

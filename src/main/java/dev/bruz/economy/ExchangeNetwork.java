@@ -28,22 +28,16 @@ final class ExchangeNetwork {
         public Type<Order> type(){return TYPE;}
     }
 
-    record Row(String id, ItemStack icon, String sector, boolean sell, double price, double reference,
-               long remaining, int fulfilled, boolean available, double event, List<Double> history) {
-        static Row from(Market.View v) {
-            return new Row(v.id(),Catalogue.stack(v.id()),v.sector(),v.direction()==Market.Direction.VENDOR_BUYS,
-                    v.marginal(),v.reference(),v.remaining(),v.fulfilled(),v.available(),v.event(),v.history());
+    record Row(String id,ItemStack icon,boolean sell,double price,int remaining) {
+        static Row from(Market.View v){
+            return new Row(v.id(),Catalogue.stack(v.id()),v.direction()==Market.Direction.VENDOR_BUYS,v.marginal(),v.remaining());
         }
-        void write(RegistryFriendlyByteBuf b) {
-            b.writeUtf(id,128); ItemStack.STREAM_CODEC.encode(b,icon); b.writeUtf(sector,32);
-            b.writeBoolean(sell); b.writeDouble(price); b.writeDouble(reference);
-            b.writeLong(remaining); b.writeInt(fulfilled); b.writeBoolean(available);
-            b.writeDouble(event); b.writeCollection(history,(buf,d)->buf.writeDouble(d));
+        void write(RegistryFriendlyByteBuf b){
+            b.writeUtf(id,128);ItemStack.STREAM_CODEC.encode(b,icon);b.writeBoolean(sell);
+            b.writeDouble(price);b.writeInt(remaining);
         }
-        static Row read(RegistryFriendlyByteBuf b) {
-            return new Row(b.readUtf(128),ItemStack.STREAM_CODEC.decode(b),b.readUtf(32),b.readBoolean(),
-                b.readDouble(),b.readDouble(),b.readLong(),b.readInt(),b.readBoolean(),b.readDouble(),
-                b.readList(buf->buf.readDouble()));
+        static Row read(RegistryFriendlyByteBuf b){
+            return new Row(b.readUtf(128),ItemStack.STREAM_CODEC.decode(b),b.readBoolean(),b.readDouble(),b.readInt());
         }
     }
 
@@ -73,7 +67,7 @@ final class ExchangeNetwork {
     }
 
     static void register(RegisterPayloadHandlersEvent event) {
-        var registrar=event.registrar("2");
+        var registrar=event.registrar("3");
         registrar.playToServer(Order.TYPE,Order.CODEC,(order,ctx)->{
             if(ctx.player() instanceof ServerPlayer p && p.containerMenu instanceof TerminalMenu.Vendor menu)
                 menu.order(p,order);
