@@ -42,6 +42,12 @@ public final class ExchangeSmoke {
             try{
                 Admin.Panel.CODEC.encode(buffer,panel);
                 test.assertTrue(panel.equals(Admin.Panel.CODEC.decode(buffer)),"settings packet");
+                var order=new ExchangeNetwork.Order(1,UUID.randomUUID(),2,"minecraft:iron_ingot",2,true,true);
+                ExchangeNetwork.Order.CODEC.encode(buffer,order);
+                test.assertTrue(order.equals(ExchangeNetwork.Order.CODEC.decode(buffer)),"payout order packet");
+                var board=new ExchangeNetwork.Board(1,order.session(),2,0,false,0,order.id(),2,2,1,true,"",java.util.List.of());
+                ExchangeNetwork.Board.CODEC.encode(buffer,board);
+                test.assertTrue(board.equals(ExchangeNetwork.Board.CODEC.decode(buffer)),"payout board packet");
                 var edit=new Admin.Edit(panel.token(),"dailyCap","100");
                 Admin.Edit.CODEC.encode(buffer,edit);
                 test.assertTrue(edit.equals(Admin.Edit.CODEC.decode(buffer)),"edit packet");
@@ -135,6 +141,21 @@ public final class ExchangeSmoke {
         p.containerMenu=vendor;
         Settlement.execute(p,vendor,purchase);
         test.assertTrue(inv.getItem(1).is(BruzEconomy.DISPLAY_ITEM.get()) && account.getBalance()==300+sale.total()-purchase.total(),"broker purchase");
+        int beforeCash=account.getBalance();
+        long issued=m.issued();
+        inv.setItem(0,new ItemStack(Items.IRON_INGOT,3));
+        var cash=m.quote("minecraft:iron_ingot",2);
+        test.assertTrue(cash.accepted()==2&&cash.total()==1,"cash quote");
+        try{
+            Settlement.execute(p,vendor,cash,true);
+            test.fail("cash payout accepted into full inventory");
+        }catch(IllegalStateException expected){
+            test.assertTrue(inv.getItem(0).getCount()==3&&account.getBalance()==beforeCash&&m.issued()==issued,"failed cash side effects");
+        }
+        inv.setItem(0,new ItemStack(Items.IRON_INGOT,2));
+        Settlement.execute(p,vendor,cash,true);
+        test.assertTrue(ItemStack.isSameItemSameComponents(inv.getItem(0),dev.ithundxr.createnumismatics.content.backend.Coin.SPUR.asStack())
+            &&inv.getItem(0).getCount()==1&&account.getBalance()==beforeCash&&m.issued()==issued+1,"cash payout in freed slot");
         var state=level.getBlockState(pos);
         test.assertTrue(!state.onDestroyedByPlayer(level,pos,p,false,level.getFluidState(pos)),"survival removed vendor");
         test.assertTrue(state.onDestroyedByPlayer(level,pos,builder,false,level.getFluidState(pos)),"creative removal failed");

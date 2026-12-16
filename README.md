@@ -16,7 +16,7 @@ _Studio render of the shipped meshes and textures. Lighting differs in Minecraft
 
 Small claims start at a marginal price of 16 spurs (one sprocket), large claims at 480. Each pool moves independently. Orders move along the price curve; the final total rounds down for player sales and up for purchases. If a small sale rounds to zero, increase the quantity. Zero-payout sales and zero-item purchases cannot be confirmed.
 
-Personal Numismatics accounts settle in spurs. Keep all six starter denominations at zero. The exchange never reads a card or takes coins from the hotbar. The broker is sold under **Buy** and retains the registry ID `bruzeconomy:market_display`.
+Personal Numismatics accounts settle in spurs by default. On the exchange Sell tab or sale confirmation, toggle Bank / Inventory to receive physical coins instead. Inventory payouts use exact denominations and require room after the sold items are removed. Purchases still debit the bank. Keep all six starter denominations at zero. The exchange never reads a card or takes payment coins from the hotbar. The broker is sold under **Buy** and retains the registry ID `bruzeconomy:market_display`.
 
 ## Operators
 

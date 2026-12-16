@@ -4,7 +4,7 @@
 
 Back up the world, player data, Numismatics data and server scripts together. On first launch the mod creates `<world>/bruzeconomy/economy.properties` and `market.bin`. All terminals across all dimensions share one market. The broker works in any dimension.
 
-New files enable personal account trading. Existing settings, including the old `experimentalTrading=false` switch, remain in effect. Set the switch to false and run the economy reload to pause. Creative players can view prices. Fake players and spectators cannot use terminals. Owners receive a personal account on first vendor access if all Numismatics starter amounts are zero. The broker never opens an account.
+New files enable personal account trading. Players can select Bank (default) or Inventory on the vendor Sell tab. Inventory payouts issue exact physical Numismatics coins without crediting the bank; sales are declined if the payout cannot fit after removing the goods. Purchases still use the bank. Existing settings, including the old `experimentalTrading=false` switch, remain in effect. Set the switch to false and run the economy reload to pause. Creative players can view prices. Fake players and spectators cannot use terminals. Owners receive a personal account on first vendor access if all Numismatics starter amounts are zero. The broker never opens an account.
 
 For an existing currency supply, keep the vendor closed until the baseline is reconciled. Count standard bank balances once, add verified cash and other stores, adjust for known losses, then use the stock command. The exchange estimates circulating money from this baseline plus its own credits minus debits. It cannot observe every admin grant, hidden coin, private transfer, destroyed coin or overflow balance. The audit command is a lower bound. Reconcile after importing other economies or externally creating currency.
 
@@ -63,11 +63,11 @@ In order, the fields are direction from the vendor's perspective, sector, initia
 
 ## Settlement recovery
 
-A live quote is single-use, expires after 200 ticks and is tied to the original menu and market revision. Only slots 0–35 participate. No drops or remote delivery. The server journals PREPARED, then INVENTORY and BANK in actual application order, then the market snapshot and APPLIED. Every entry is flushed. The last marker before a crash may lag the actual operation.
+A live quote is single-use, expires after 200 ticks and is tied to the original menu and market revision. Only slots 0–35 participate. No drops or remote delivery. The server journals PREPARED, then INVENTORY and BANK in actual application order (cash sales use a single INVENTORY stage and no BANK stage), then the market snapshot and APPLIED. Every entry is flushed. The last marker before a crash may lag the actual operation.
 
 An orderly stop requests a world save before archiving a clean journal. The bank, market and player saves are independent. A successful save request cannot prove all three stores survived power loss together. A nonempty pending.log at startup freezes trading, even if the last entry says APPLIED. Checkpoint before the 1 MiB journal limit on busy servers. Preserve previous.log externally if longer retention is required.
 
 1. Stop access and preserve the entire world plus pending.log, previous.log and both snapshots.
-2. Match transaction UUIDs to the recorded prior balance, slot counts, quote and market counters. Compare player and bank data with the last consistent backup. Do not blindly reissue money or goods.
+2. Match transaction UUIDs to the recorded prior balance, slot counts, quote and market counters. Cash sales have a cash-prefixed slot plan with before/after item IDs and counts; their recorded bank balance is not changed. Compare player and bank data with the last consistent backup. Do not blindly reissue money or goods.
 3. Restore a consistent backup or repair each affected domain under maintenance. Correct the stock estimate only after accounting for the actual balances.
 4. Run the reviewed reconciliation command, audit, test one small trade and checkpoint. Never delete market.bin to reset a market.

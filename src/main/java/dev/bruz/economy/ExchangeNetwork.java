@@ -16,15 +16,15 @@ final class ExchangeNetwork {
     }
 
     // The server accepts no location, stack, direction or price from a client.
-    record Order(int menu, UUID session, int sequence, String id, int quantity, boolean confirm)
+    record Order(int menu, UUID session, int sequence, String id, int quantity, boolean confirm, boolean inventoryPayout)
             implements CustomPacketPayload {
         static final Type<Order> TYPE=new Type<>(key("order"));
         static final StreamCodec<RegistryFriendlyByteBuf,Order> CODEC=StreamCodec.of(
             (b,o)->{
                 b.writeInt(o.menu); b.writeUUID(o.session); b.writeInt(o.sequence);
-                b.writeUtf(o.id,128); b.writeInt(o.quantity); b.writeBoolean(o.confirm);
+                b.writeUtf(o.id,128); b.writeInt(o.quantity); b.writeBoolean(o.confirm); b.writeBoolean(o.inventoryPayout);
             },
-            b->new Order(b.readInt(),b.readUUID(),b.readInt(),b.readUtf(128),b.readInt(),b.readBoolean()));
+            b->new Order(b.readInt(),b.readUUID(),b.readInt(),b.readUtf(128),b.readInt(),b.readBoolean(),b.readBoolean()));
         public Type<Order> type(){return TYPE;}
     }
 
@@ -42,14 +42,14 @@ final class ExchangeNetwork {
     }
 
     record Board(int menu, UUID session, int sequence, long timestamp, boolean frozen, int funds,
-                 String selected, int requested, int accepted, long total, String message, List<Row> rows)
+                 String selected, int requested, int accepted, long total, boolean inventoryPayout, String message, List<Row> rows)
             implements CustomPacketPayload {
         static final Type<Board> TYPE=new Type<>(key("board"));
         static final StreamCodec<RegistryFriendlyByteBuf,Board> CODEC=StreamCodec.of(
             (b,o)->{
                 b.writeInt(o.menu); b.writeUUID(o.session); b.writeInt(o.sequence); b.writeLong(o.timestamp);
                 b.writeBoolean(o.frozen); b.writeInt(o.funds); b.writeUtf(o.selected,128);
-                b.writeInt(o.requested); b.writeInt(o.accepted); b.writeLong(o.total);
+                b.writeInt(o.requested); b.writeInt(o.accepted); b.writeLong(o.total); b.writeBoolean(o.inventoryPayout);
                 b.writeUtf(o.message,256); b.writeVarInt(o.rows.size());
                 for(Row row:o.rows)row.write(b);
             },Board::read);
@@ -57,17 +57,17 @@ final class ExchangeNetwork {
             int id=b.readInt(); UUID session=b.readUUID(); int seq=b.readInt(); long timestamp=b.readLong();
             boolean frozen=b.readBoolean(); int funds=b.readInt(); String selected=b.readUtf(128);
             int requested=b.readInt(), accepted=b.readInt(); long total=b.readLong();
-            String msg=b.readUtf(256); int count=b.readVarInt();
+            boolean inventoryPayout=b.readBoolean(); String msg=b.readUtf(256); int count=b.readVarInt();
             if(count<0||count>512)throw new IllegalArgumentException("Invalid board");
             List<Row> rows=new ArrayList<>(count);
             for(int i=0;i<count;i++)rows.add(Row.read(b));
-            return new Board(id,session,seq,timestamp,frozen,funds,selected,requested,accepted,total,msg,List.copyOf(rows));
+            return new Board(id,session,seq,timestamp,frozen,funds,selected,requested,accepted,total,inventoryPayout,msg,List.copyOf(rows));
         }
         public Type<Board> type(){return TYPE;}
     }
 
     static void register(RegisterPayloadHandlersEvent event) {
-        var registrar=event.registrar("4");
+        var registrar=event.registrar("5");
         Admin.register(registrar);
         registrar.playToServer(Order.TYPE,Order.CODEC,(order,ctx)->{
             if(ctx.player() instanceof ServerPlayer p && p.containerMenu instanceof TerminalMenu.Vendor menu)

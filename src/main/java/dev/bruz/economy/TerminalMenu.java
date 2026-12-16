@@ -19,6 +19,7 @@ abstract class TerminalMenu extends AbstractContainerMenu {
     int lastRefresh=-1000;
     String notice="";
     Market.Quote quote;
+    boolean inventoryPayout;
     Board board;
     long receivedAt;
 
@@ -64,7 +65,7 @@ abstract class TerminalMenu extends AbstractContainerMenu {
         var rows=store.market.views().stream().map(Row::from).toList();
         PacketDistributor.sendToPlayer(owner,new Board(containerId,session,sequence,System.currentTimeMillis(),
             store.quarantined(),funds,quote==null?"":quote.id(),quote==null?0:quote.requested(),
-            quote==null?0:quote.accepted(),quote==null?0:quote.total(),notice,rows));
+            quote==null?0:quote.accepted(),quote==null?0:quote.total(),inventoryPayout,notice,rows));
         notice="";
     }
 
@@ -88,16 +89,18 @@ abstract class TerminalMenu extends AbstractContainerMenu {
             if(!stillValid(p) || !BruzEconomy.trading(p))return;
             sequence++; // consume before any external side effect
             var prior=quote;
+            boolean priorPayout=inventoryPayout;
             quote=null;
             try {
                 var current=BruzEconomy.store.market.quote(request.id(),request.quantity());
-                if(!request.confirm() || !current.equals(prior) || now-quotedAt>200){
+                inventoryPayout=current.direction()==Market.Direction.VENDOR_BUYS && request.inventoryPayout();
+                if(!request.confirm() || !current.equals(prior) || priorPayout!=inventoryPayout || now-quotedAt>200){
                     quote=current;
                     quotedAt=now;
                     if(request.confirm())notice="Price changed";
                 }else if(current.accepted()>0){
-                    Settlement.execute(p,this,current);
-                    notice=(current.direction()==Market.Direction.VENDOR_BUYS?"Sold ":"Bought ")+current.accepted()+"  /  "+current.total()+" spurs";
+                    Settlement.execute(p,this,current,inventoryPayout);
+                    notice=(current.direction()==Market.Direction.VENDOR_BUYS?"Sold ":"Bought ")+current.accepted()+"  /  "+current.total()+" spurs"+(inventoryPayout?" to inventory":"");
                     p.inventoryMenu.broadcastChanges();
                 }
             }catch(IllegalArgumentException ignored){

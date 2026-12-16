@@ -26,6 +26,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     private String selected="";
     private int page,tab,sort,quantity=1;
     private long sent;
+    private boolean inventoryPayout;
     private Board waiting;
     private List<Component> tooltip;
 
@@ -112,13 +113,13 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     private static final int SIZE=32;
     private static final String[] SORT={"Name","Price ↓","Price ↑","Units left"};
     private boolean quoted(Board b){
-        return b!=null&&selected.equals(b.selected())&&quantity==b.requested();
+        return b!=null&&selected.equals(b.selected())&&quantity==b.requested()&&b.inventoryPayout()==(tab==0&&inventoryPayout);
     }
     private void request(boolean confirm){
         Board b=menu.board;
         if(!vendor||selected.isEmpty()||quantity<1||stale()||busy()||b.funds()<0)return;
         sent=System.nanoTime();waiting=b;changed=0;
-        PacketDistributor.sendToServer(new Order(menu.containerId,b.session(),b.sequence(),selected,quantity,confirm));
+        PacketDistributor.sendToServer(new Order(menu.containerId,b.session(),b.sequence(),selected,quantity,confirm,tab==0&&inventoryPayout));
     }
     @Override protected void containerTick(){
         super.containerTick();
@@ -137,6 +138,9 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         }
         tooltip=lines;
     }
+    private String payoutLabel(){return inventoryPayout?"Inventory":"Bank";}
+    private void payoutTip(){tip("Sale payout: "+payoutLabel(),"Click to switch Bank / Inventory");}
+    private void togglePayout(){inventoryPayout=!inventoryPayout;if(!selected.isEmpty()){changed=System.nanoTime();request(false);}}
     private void grid(GuiGraphics g,List<Row> rows,int x,int y){
         control(g,10,27,39,"Sell",tab==0,x,y);
         control(g,50,27,39,"Buy",tab==1,x,y);
@@ -154,12 +158,19 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
             if(hot)cellTip(row);
         }
         if(rows.isEmpty())center(g,menu.board==null?"Connecting...":"No matches",104,84,CREAM);
-        control(g,11,134,68,SORT[sort],false,x,y);
-        if(over(x,y,11,134,68,16))tip("Sort by "+SORT[sort]);
+        boolean payout=vendor&&tab==0;
+        int sortWidth=payout?61:68;
+        control(g,11,134,sortWidth,SORT[sort],false,x,y);
+        if(over(x,y,11,134,sortWidth,16))tip("Sort by "+SORT[sort]);
+        if(payout){
+            control(g,75,134,67,payoutLabel(),inventoryPayout,x,y);
+            if(over(x,y,75,134,67,16))payoutTip();
+        }
         if(pages>1){
-            control(g,118,134,17,"<",false,x,y);center(g,(page+1)+"/"+pages,158,138,CREAM);
+            int prev=payout?144:118;
+            control(g,prev,134,17,"<",false,x,y);center(g,(page+1)+"/"+pages,payout?170:158,138,CREAM);
             control(g,180,134,17,">",false,x,y);
-        }else if(menu.board!=null)right(g,stale()?"Stale":time(menu.board),194,138,MUTED);
+        }else if(menu.board!=null&&!payout)right(g,stale()?"Stale":time(menu.board),194,138,MUTED);
     }
     private void order(GuiGraphics g,Row r,int x,int y){
         Board b=menu.board;
@@ -182,7 +193,11 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         center(g,fit(note,180),104,98,GOLD);
         if(ready&&b.accepted()>0)center(g,b.accepted()+" of "+quantity+"  ·  "+b.total()+" spurs total",104,114,CREAM);
         String action=!ready?"Quote":r.sell()?"Sell":"Buy";
-        control(g,50,132,108,action,can,x,y);
+        if(r.sell()){
+            control(g,11,132,67,payoutLabel(),inventoryPayout,x,y);
+            if(over(x,y,11,132,67,16))payoutTip();
+            control(g,82,132,115,action,can,x,y);
+        }else control(g,50,132,108,action,can,x,y);
     }
     @Override protected void renderBg(GuiGraphics g,float partial,int mx,int my){
         var pose=g.pose();pose.pushPose();pose.translate(leftPos,topPos,0);
@@ -220,11 +235,13 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
             else if(over(x,y,159,75,34,16)){
                 for(Row r:rows)if(r.id().equals(selected))
                     amount.setValue(""+Math.clamp(Math.min(r.remaining(),r.sell()?held(r):r.icon().getMaxStackSize()),1,Market.MAX_ORDER));
-            }else if(over(x,y,50,132,108,16))request(quoted(menu.board));
+            }else if(tab==0&&over(x,y,11,132,67,16))togglePayout();
+            else if(tab==0?over(x,y,82,132,115,16):over(x,y,50,132,108,16))request(quoted(menu.board));
         }else if(over(x,y,10,27,79,16)){
             tab=x<50?0:1;search.setValue("");reset();
-        }else if(over(x,y,11,134,68,16)){sort=(sort+1)%SORT.length;reset();}
-        else if(over(x,y,118,134,17,16))flip(-1);
+        }else if(vendor&&tab==0&&over(x,y,75,134,67,16))togglePayout();
+        else if(over(x,y,11,134,vendor&&tab==0?61:68,16)){sort=(sort+1)%SORT.length;reset();}
+        else if(over(x,y,vendor&&tab==0?144:118,134,17,16))flip(-1);
         else if(over(x,y,180,134,17,16))flip(1);
         else if(vendor&&over(x,y,12,46,184,84)){
             int index=page*SIZE+(y-46)/21*8+(x-12)/23;

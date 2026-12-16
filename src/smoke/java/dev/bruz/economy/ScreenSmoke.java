@@ -44,7 +44,7 @@ public final class ScreenSmoke {
         for(TerminalMenu menu:List.of(vendor,display)){
             boolean counter=menu==vendor;
             menu.board=new Board(menu.containerId,menu.session,1,System.currentTimeMillis(),false,
-                -1,"",0,0,0,"",rows);
+                -1,"",0,0,0,false,"",rows);
             menu.receivedAt=System.nanoTime();
             var screen=new ExchangeScreen(menu,inv,Component.literal(counter?"Bruz Central Exchange":"The Market Broker"));
             screen.init(mc,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight());
@@ -63,8 +63,10 @@ public final class ScreenSmoke {
                 if(!quantity.getValue().equals("4096"))throw new AssertionError("Scroll upper bound");
                 screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+170,
                         (mc.getWindow().getGuiScaledHeight()-160)/2+80,0);
+                screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+40,
+                        (mc.getWindow().getGuiScaledHeight()-160)/2+140,0);
                 menu.board=new Board(menu.containerId,menu.session,2,System.currentTimeMillis(),false,
-                        160,"minecraft:iron_ingot",64,64,38,"",rows);
+                        160,"minecraft:iron_ingot",64,64,37,true,"",rows);
             }
             var g=event.getGuiGraphics();
             // This callback follows the initial accessibility screen. Discard its retained text depth.
