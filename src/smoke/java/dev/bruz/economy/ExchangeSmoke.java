@@ -92,8 +92,17 @@ public final class ExchangeSmoke {
         test.assertTrue(account!=null && account.getBalance()==0,"empty authorized account");
         var m=BruzEconomy.store.market;
         m.openReserve();
-        var sale=m.quote("minecraft:iron_ingot",1);
-        inv.setItem(0,new ItemStack(Items.IRON_INGOT,2));
+        inv.setItem(0,new ItemStack(Items.IRON_INGOT,3));
+        var zero=m.quote("minecraft:iron_ingot",1);
+        test.assertTrue(zero.accepted()==0 && zero.total()==0,"zero-payout quote");
+        try{
+            Settlement.execute(p,vendor,zero);
+            test.fail("zero-payout sale accepted");
+        }catch(IllegalStateException expected){
+            test.assertTrue(inv.getItem(0).getCount()==3 && account.getBalance()==0,"zero-payout side effects");
+        }
+        var sale=m.quote("minecraft:iron_ingot",2);
+        test.assertTrue(sale.accepted()==2 && sale.total()==1,"rounded sale quote");
         Settlement.execute(p,vendor,sale);
         test.assertTrue(inv.getItem(0).getCount()==1 && account.getBalance()==sale.total(),"delivery");
         try{

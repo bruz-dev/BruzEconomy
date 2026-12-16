@@ -14,7 +14,7 @@ _Studio render of the shipped meshes and textures. Lighting differs in Minecraft
 4. Open either terminal. **Sell** lists goods the exchange accepts. **Buy** lists goods it supplies. Search by name or ID and click the sort button to cycle through name, price and availability. Hover for the current unit price. Sell also shows available demand and your eligible inventory.
 5. At the exchange, select an icon, type a quantity, scroll or use the step buttons (Shift for 16, Ctrl for 64). Max selects available held goods or up to one purchase stack. Review the accepted count and whole-spur total before confirming. Escape returns to browsing.
 
-Small claims start at 16 spurs (one sprocket), large claims at 480. Each pool moves independently. Larger orders move along the price curve. If a small sale rounds to zero, increase the quantity.
+Small claims start at a marginal price of 16 spurs (one sprocket), large claims at 480. Each pool moves independently. Orders move along the price curve; the final total rounds down for player sales and up for purchases. If a small sale rounds to zero, increase the quantity. Zero-payout sales and zero-item purchases cannot be confirmed.
 
 Personal Numismatics accounts settle in spurs. Keep all six starter denominations at zero. The exchange never reads a card or takes coins from the hotbar. The broker is sold under **Buy** and retains the registry ID `bruzeconomy:market_display`.
 

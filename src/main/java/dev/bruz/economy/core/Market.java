@@ -162,9 +162,13 @@ public final class Market {
         }
         revision++;
     }
-    // Round the two reserve endpoints, so adjacent orders telescope exactly.
+    // Round the continuous order total, not the two reserve endpoints.
+    // The algebraic difference avoids cancellation when reserves are large.
     private static long amount(Pool p,int n){
-        return Math.abs(Math.round(p.k/(p.a+(p.good.sell()?n:-n)))-Math.round(p.b()));
+        if(n==0)return 0;
+        boolean sell=p.good.sell();
+        double total=p.b()*n/(p.a+(sell?n:-n));
+        return sell?(long)Math.floor(total):(long)Math.ceil(total);
     }
     public Quote quote(String id,int count){
         Pool p=pools.get(id);
@@ -177,10 +181,10 @@ public final class Market {
             if(amount(p,mid)<=funds)lo=mid;else hi=mid-1;
         }
         long total=amount(p,lo);
-        return new Quote(revision,id,p.good.direction,count,total==0?0:lo,total);
+        return new Quote(revision,id,p.good.direction,count,total<=0?0:lo,total);
     }
     public void commit(Quote q,boolean allowPartial){
-        if(q==null||!quote(q.id,q.requested).equals(q)||q.accepted==0||(!allowPartial&&q.accepted!=q.requested))
+        if(q==null||!quote(q.id,q.requested).equals(q)||q.accepted<=0||q.total<=0||(!allowPartial&&q.accepted!=q.requested))
             throw new IllegalStateException("Invalid or stale quote");
         Pool p=pools.get(q.id);
         long volume=Math.addExact(p.volume,q.accepted),turnover=Math.addExact(p.turnover,q.total);
