@@ -17,7 +17,7 @@ public final class StoreTest {
             Files.writeString(cfg,Files.readString(cfg).replace("experimentalTrading=false","experimentalTrading=true").replace("dailyCap=240","dailyCap=300"));
             s=s.reload(id->true);
             if(!s.canTrade()||s.market.budget()!=reserve)throw new AssertionError("policy reload");
-            for(int i=0;i<168;i++)s.market.tickMinute(10);s.save();var q=s.market.quote("minecraft:iron_ingot",4);if(q.accepted()!=4)throw new AssertionError("quote");
+            for(int i=0;i<168;i++)s.market.tickMinute(10);s.save();var q=s.market.quote("minecraft:iron_ingot",64);if(q.accepted()!=64)throw new AssertionError("quote");
             UUID id=s.prepare(UUID.randomUUID(),q,0,"0:1->0");if(s.canTrade())throw new AssertionError("in-flight lock");
             var restarted=MarketStore.open(root,x->true);if(!restarted.quarantined()||restarted.canTrade())throw new AssertionError("prepared crash quarantine");
             for(boolean goods:new boolean[]{true,false}){
@@ -40,7 +40,7 @@ public final class StoreTest {
             var changed=restarted.edit(edit,x->true,k->List.of("minecraft:beetroot"));
             changed.market.setPrice("minecraft:apple",3);changed.save();
             changed=MarketStore.open(root,x->true,k->List.of("minecraft:beetroot"));
-            if(changed.market.views().stream().noneMatch(v->v.id().equals("minecraft:apple")&&v.marginal()==3)||changed.market.issued()!=q.total())throw new AssertionError("edit restart");
+            if(changed.market.views().stream().noneMatch(v->v.id().equals("minecraft:apple"))||changed.market.referencePrice("minecraft:apple")!=3||changed.market.issued()!=q.total())throw new AssertionError("edit restart");
             edit.remove("good.minecraft:apple");
             if(changed.edit(edit,x->true,k->List.of("minecraft:beetroot")).market.views().stream().anyMatch(v->v.id().equals("minecraft:apple")))throw new AssertionError("remove");
             System.out.println("PASS: store, prepare/restart, applied/restart, checkpoint and backup");

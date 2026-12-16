@@ -98,7 +98,9 @@ abstract class TerminalMenu extends AbstractContainerMenu {
                     quote=current;
                     quotedAt=now;
                     if(request.confirm())notice="Price changed";
-                }else if(current.accepted()>0){
+                }else if(current.accepted()==0){
+                    notice=current.direction()==Market.Direction.VENDOR_BUYS?"No payable demand at this quantity":"Settlement unavailable";
+                }else{
                     Settlement.execute(p,this,current,inventoryPayout);
                     notice=(current.direction()==Market.Direction.VENDOR_BUYS?"Sold ":"Bought ")+current.accepted()+"  /  "+current.total()+" spurs"+(inventoryPayout?" to inventory":"");
                     p.inventoryMenu.broadcastChanges();

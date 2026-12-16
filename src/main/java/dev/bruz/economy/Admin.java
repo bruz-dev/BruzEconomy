@@ -66,7 +66,7 @@ final class Admin {
             if(POLICY.contains(k)||k.startsWith("good.")||k.startsWith("tag."))values.put(k,props.getProperty(k));
         Map<String,ItemStack> icons=new TreeMap<>();
         for(var v:store.market.views()){
-            values.put("rate."+v.id(),Double.toString(v.marginal()));
+            values.put("rate."+v.id(),Double.toString(store.market.referencePrice(v.id())));
             String key="good."+v.id();
             if(values.containsKey(key)){
                 var stack=Catalogue.stack(v.id());

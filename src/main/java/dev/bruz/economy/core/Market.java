@@ -3,7 +3,7 @@ package dev.bruz.economy.core;
 import java.io.*;
 import java.util.*;
 
-/** Server-thread independent exponential markets. Only commit and reconciliation change the money estimate. */
+/** Server-authoritative quotes with hard, active-player-funded procurement reserves. */
 public final class Market {
     public static final int MAX_ORDER=4096;
     public static final long MAX_STOCK=1_000_000_000_000L;
@@ -65,7 +65,7 @@ public final class Market {
         new Good("create:sturdy_sheet",Direction.VENDOR_BUYS,"components",2.24,0.32,14.4,60,256,0),
         new Good("create:andesite_alloy",Direction.VENDOR_BUYS,"construction",0.8,0.16,4,22.5,512,0),
         new Good("minecraft:quartz",Direction.VENDOR_BUYS,"specialist",0.64,0.16,4.8,28.8,400,0));}
-    // Price and depth are independent. No finite inventory or currency pot.
+    // Procurement credit is real issuance authority, not virtual liquidity.
     private static final class Pool {
         final Good good;
         double depth,price,capital,profit,firstProfit,probe,credit;
@@ -107,26 +107,45 @@ public final class Market {
                 probe=0;
             }
         }
-        // Local soft monetary discipline. Debt attenuates only this item's future
-        // artificial demand, never the accepted quantity or another item's depth.
-        double demandMultiplier(Policy policy,int active){
-            double target=(double)policy.dailyCap*active;
-            credit=Math.min(target/4,credit+target/1440);
-            return 1/(1+Math.max(0,-credit)/target);
-        }
     }
     private final TreeMap<String,Pool> pools=new TreeMap<>();
+    private final TreeMap<String,Integer> sectors=new TreeMap<>();
+    private double population,playerMinutes;
     private final Policy policy;
     private final long seed;
     private long baseline,minute,revision,issued,burned;
     public Market(Policy p,Collection<Good> goods,long initial,long seed){
         if(initial<0||initial>MAX_STOCK||goods.size()>512)throw new IllegalArgumentException("stock/catalogue");
         policy=p;baseline=initial;this.seed=seed;
-        for(Good g:goods)if(pools.put(g.id,new Pool(g))!=null)throw new IllegalArgumentException("duplicate "+g.id);
+        for(Good g:goods){
+            if(pools.put(g.id,new Pool(g))!=null)throw new IllegalArgumentException("duplicate "+g.id);
+            if(g.sell())sectors.merge(g.sector.toLowerCase(Locale.ROOT),1,Integer::sum);
+        }
     }
     public long money(){return Math.addExact(baseline,Math.subtractExact(issued,burned));}
-    /** Emergency ledger headroom, not a shared normal trading budget. */
-    public long budget(){return MAX_STOCK-money();}
+    /** Available earned purchasing authority, subject to emergency ledger headroom. */
+    public long budget(){
+        return Math.min(MAX_STOCK-money(),(long)Math.floor(pools.values().stream()
+            .filter(p->p.good.sell()).mapToDouble(p->p.credit).sum()));
+    }
+    public double playerHours(){return playerMinutes/60;}
+    public double referencePrice(String id){return pools.get(id).price;}
+    private double share(Pool p){
+        return (double)policy.dailyCap/(sectors.size()*sectors.get(p.good.sector.toLowerCase(Locale.ROOT)));
+    }
+    // Six hours of smoothed population demand as target; twice target as capacity.
+    private double reserve(Pool p){return Math.max(2,share(p)*Math.max(1,population)/4);}
+    private double marginal(Pool p){
+        return p.good.sell()?p.price*Math.min(1,p.credit/reserve(p)):p.price;
+    }
+    /** Integrate both the item price curve and falling reserve pressure.
+     * Below target, marginal payout is proportional to remaining credit. */
+    private double procurementTotal(Pool p,int n){
+        double raw=p.integral(n,true),r=reserve(p);
+        double full=Math.min(raw,Math.max(0,p.credit-r));
+        double remaining=p.credit-full;
+        return Math.min(p.credit,full-remaining*Math.expm1(-(raw-full)/r));
+    }
     public long hour(){return minute/60;}
     public long issued(){return issued;}
     public long burned(){return burned;}
@@ -152,33 +171,44 @@ public final class Market {
         }
         return count;
     }
-    public void tickMinute(int active){
-        if(active<0||active>100000)throw new IllegalArgumentException("population");
-        minute++;
+    /** active is summed non-AFK player-minutes in this minute, including fractions. */
+    public void tickMinute(double active){
+        if(!range(active,0,100000))throw new IllegalArgumentException("population");
+        minute++;playerMinutes+=active;
         if(active==0)return;
+        population=population==0?active:population+(active-population)/60;
         for(Pool p:pools.values()){
             Good g=p.good;
-            double rate=active/g.intervalMinutes*layer(g.sector,events.shortMin(),events.shortMax(),events.shortAmplitude(),23)
-                *layer(g.sector,events.longMin(),events.longMax(),events.longAmplitude(),81);
-            if(g.sell())rate*=p.demandMultiplier(policy,active);
-            var random=new SplittableRandom(seed+minute*0x9e3779b97f4a7c15L+g.id.hashCode());
+            double rate=active/g.intervalMinutes;
             double oldPrice=p.price,oldDepth=p.depth;
-            double distance=p.depth*(g.sell()?Math.log(g.max/p.price):Math.log(p.price/g.min));
-            int n=poisson(rate,(int)Math.min(Integer.MAX_VALUE,Math.ceil(Math.max(0,distance))),random);
-            p.price=p.nextPrice(g.sell()?n:-n);
-            p.observe(policy,new SplittableRandom(seed^minute*0x632be59bd9b4e019L^g.id.hashCode()));
-            if(p.price!=oldPrice||p.depth!=oldDepth)p.version=++revision;
+            if(g.sell()){
+                double r=reserve(p);
+                // A falling population never confiscates existing reserves.
+                p.credit+=Math.min(share(p)*active/1440,Math.max(0,2*r-p.credit));
+                double pressure=Math.clamp(p.credit/r-1,-1,1);
+                p.price=p.nextPrice(rate*pressure);
+                p.version=++revision;
+            }else{
+                rate*=layer(g.sector,events.shortMin(),events.shortMax(),events.shortAmplitude(),23)
+                    *layer(g.sector,events.longMin(),events.longMax(),events.longAmplitude(),81);
+                var random=new SplittableRandom(seed+minute*0x9e3779b97f4a7c15L+g.id.hashCode());
+                double distance=p.depth*Math.log(p.price/g.min);
+                int n=poisson(rate,(int)Math.min(Integer.MAX_VALUE,Math.ceil(Math.max(0,distance))),random);
+                p.price=p.nextPrice(-n);
+                p.observe(policy,new SplittableRandom(seed^minute*0x632be59bd9b4e019L^g.id.hashCode()));
+                if(p.price!=oldPrice||p.depth!=oldDepth)p.version=++revision;
+            }
         }
     }
-    private static long amount(Pool p,int n){
-        double total=p.integral(n,p.good.sell());
+    private long amount(Pool p,int n){
+        double total=p.good.sell()?procurementTotal(p,n):p.integral(n,false);
         return p.good.sell()?(long)Math.floor(total):(long)Math.ceil(total);
     }
     public Quote quote(String id,int count){
         Pool p=pools.get(id);
         if(p==null||count<1||count>MAX_ORDER)throw new IllegalArgumentException("order");
-        // Only integer settlement and emergency headroom may reduce fills, never depth or price bounds.
-        long funds=p.good.sell()?Math.min(budget(),Integer.MAX_VALUE):Integer.MAX_VALUE;
+        // No order can exceed earned item credit or global ledger headroom.
+        long funds=p.good.sell()?Math.min(Math.min((long)Math.floor(p.credit),MAX_STOCK-money()),Integer.MAX_VALUE):Integer.MAX_VALUE;
         int lo=0,hi=count;
         while(lo<hi){
             int mid=(lo+hi+1)/2;
@@ -194,7 +224,7 @@ public final class Market {
         long volume=Math.addExact(p.volume,q.accepted),turnover=Math.addExact(p.turnover,q.total);
         if(p.good.sell()){
             issued=Math.addExact(issued,q.total);
-            p.credit=Math.max(-MAX_STOCK,p.credit-q.total);
+            p.credit-=q.total;
         }else{
             if(q.total>money())throw new IllegalStateException("Estimated money stock too low");
             burned=Math.addExact(burned,q.total);
@@ -203,9 +233,9 @@ public final class Market {
         p.volume=volume;p.turnover=turnover;p.version=++revision;
     }
     public List<View> views(){
-        // Compatibility fields items/currency mean depth and price*depth, not stock.
-        return pools.values().stream().map(p->new View(p.good.id,p.good.direction,p.good.sector,p.price,
-            quote(p.good.id,MAX_ORDER).accepted,p.volume,p.depth,p.b(),p.profit)).toList();
+        // items is depth; currency is procurement credit or exclusive virtual capital.
+        return pools.values().stream().map(p->new View(p.good.id,p.good.direction,p.good.sector,marginal(p),
+            quote(p.good.id,MAX_ORDER).accepted,p.volume,p.depth,p.good.sell()?p.credit:p.b(),p.profit)).toList();
     }
     public void setPrice(String id,double price){
         Pool pool=pools.get(id);
@@ -218,6 +248,7 @@ public final class Market {
     public Market reconfigure(Policy next,List<Good> goods){
         Market m=new Market(next,goods,0,seed);
         m.baseline=baseline;m.minute=minute;m.revision=revision;m.issued=issued;m.burned=burned;m.events=events;
+        m.population=population;m.playerMinutes=playerMinutes;
         for(Pool p:m.pools.values()){
             p.version=++m.revision;
             Pool old=pools.get(p.good.id);
@@ -231,15 +262,16 @@ public final class Market {
                 if(p.good.equals(old.good)&&next.equals(policy)){
                     p.capital=old.capital;p.turnover=old.turnover;p.elapsed=old.elapsed;
                     p.firstProfit=old.firstProfit;p.probe=old.probe;p.profit=old.profit;
-                    p.version=old.version;
+                    // Keep the new revision: category allocation may have changed.
                 }
             }
         }
         return m;
     }
     public void write(DataOutput out)throws IOException{
-        out.writeInt(4);out.writeUTF(policy.toString());
+        out.writeInt(5);out.writeUTF(policy.toString());
         for(long v:new long[]{seed,baseline,minute,revision,issued,burned})out.writeLong(v);
+        out.writeDouble(population);out.writeDouble(playerMinutes);
         out.writeInt(pools.size());
         for(Pool p:pools.values()){
             out.writeUTF(p.good.toString());
@@ -249,7 +281,7 @@ public final class Market {
     }
     public static Market read(DataInput in,Policy policy,Collection<Good> goods)throws IOException{
         int v=in.readInt();
-        if(v<1||v>4)throw new IOException("Unknown schema");
+        if(v<1||v>5)throw new IOException("Unknown schema");
         if(v==2||v==3)in.readBoolean();
         String saved=in.readUTF();
         if(v>=3&&!saved.equals(policy.toString()))throw new IOException("Policy changed. Restore config and use reload");
@@ -274,12 +306,17 @@ public final class Market {
             return m;
         }
         if(v==3&&!range(in.readDouble(),0,1))throw new IOException("Invalid old carry");
+        if(v==5){
+            m.population=in.readDouble();m.playerMinutes=in.readDouble();
+            if(!range(m.population,0,100000)||!Double.isFinite(m.playerMinutes)||m.playerMinutes<0)
+                throw new IOException("Invalid player time");
+        }
         if(in.readInt()!=m.pools.size())throw new IOException("Catalogue mismatch");
         for(Pool p:m.pools.values()){
             if(!in.readUTF().equals(p.good.toString()))throw new IOException("Pool settings changed. Restore config and use reload");
             double a=in.readDouble(),b=in.readDouble();
             p.capital=in.readDouble();p.profit=in.readDouble();p.firstProfit=in.readDouble();p.probe=in.readDouble();
-            if(v==4)p.credit=in.readDouble();
+            if(v>=4)p.credit=in.readDouble();
             p.volume=in.readLong();p.turnover=in.readLong();p.elapsed=in.readInt();
             if(v==3){
                 // Preserve marginal price and local log-price sensitivity, before safety clamping.
@@ -293,8 +330,11 @@ public final class Market {
             }
             if(!range(p.depth,16,8_000_000)||!range(p.price,p.good.min,p.good.max)||
                 !Double.isFinite(p.capital+p.profit+p.firstProfit+p.probe+p.credit)||p.capital<0||
-                p.credit < -MAX_STOCK||p.volume<0||p.turnover<0||p.elapsed<0||p.elapsed>=policy.trialMinutes||
+                p.credit < (v==5?0:-MAX_STOCK)||p.credit>MAX_STOCK||p.volume<0||p.turnover<0||p.elapsed<0||p.elapsed>=policy.trialMinutes||
                 p.version<0||p.version>m.revision)throw new IOException("Invalid pool");
+            // Old virtual credit and debt are not earned funds.
+            if(v<5){p.credit=0;if(p.good.sell()){p.depth=p.good.depth;p.capital=p.profit=p.firstProfit=p.probe=0;p.turnover=0;p.elapsed=0;}}
+            else if(!p.good.sell()&&p.credit!=0)throw new IOException("Unexpected exclusive reserve");
         }
         return m;
     }

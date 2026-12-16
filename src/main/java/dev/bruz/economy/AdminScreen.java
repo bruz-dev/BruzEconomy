@@ -18,11 +18,11 @@ final class AdminScreen extends Screen {
     private static final String[] TABS={"Sell","Buy","Recipes","Policy"};
     private static final int[][] PAGES={{2,3,4,6},{1,5,7,0}};
     private static final String[] FIELDS={"","Sector","Start","Floor","Ceiling","Minutes","Depth","Chunks"};
-    private static final String[] HELP={"","Shared supply or demand shocks","Opening spurs per unit. Changing resets the pool",
-        "Lowest marginal price","Highest marginal price","Minutes per unit per active player","Starting price depth • 32 to 1,000,000","Territory size • 0 to 25"};
-    private static final String[] LABELS={"Trading","Demand budget","Virtual fee","Daily cost","Trial minutes","Probe step",
+    private static final String[] HELP={"","Shared procurement budget category","Opening spurs per unit. Changing resets the pool",
+        "Reference floor; payout can fall lower","Highest reference price","Minutes per unit per active player","Starting price depth • 32 to 1,000,000","Territory size • 0 to 25"};
+    private static final String[] LABELS={"Trading","Demand budget","Exclusive fee","Exclusive cost","Exclusive trial","Exclusive probe",
         "Short min hours","Short max hours","Short strength","Long min hours","Long max hours","Long strength","Stock estimate"};
-    private static final String[] HINTS={"Allow players to trade","Soft spurs per item market per active player-day","Share of volume • 0 to 1",
+    private static final String[] HINTS={"Allow players to trade","Total spurs per 24 non-AFK player-hours","Share of volume • 0 to 1",
         "Share of capital • 0 to 1","Active minutes • 1 to 10,080","Log step • 0 to 0.3","2 to 48 hours","2 to 48 hours",
         "0 to 0.5","48 to 2,160 hours","48 to 2,160 hours","0 to 0.6","Ledger correction only. No bank transfer"};
     private enum Mode { LIST, PICK, POOL, FIELD, RULE, REMOVE, CUSTOM }
@@ -219,7 +219,7 @@ final class AdminScreen extends Screen {
     private void detail(GuiGraphics g){
         button(g,10,27,20,"<",false,this::back);
         String title=mode==Mode.CUSTOM?(tab==0?"Procurement tag":tab==2&&!outputs?"Recipe ID":"Item ID"):
-            mode==Mode.FIELD?(key.equals("stock")?"Stock estimate":key.startsWith("rate.")?"Live price":LABELS[Admin.POLICY.indexOf(key)]):
+            mode==Mode.FIELD?(key.equals("stock")?"Stock estimate":key.startsWith("rate.")?"Reference price":LABELS[Admin.POLICY.indexOf(key)]):
             key.substring(key.indexOf('.')+1);
         int labelX=34;
         if((mode==Mode.POOL||mode==Mode.REMOVE||mode==Mode.RULE)&&!key.isEmpty()){
@@ -247,7 +247,7 @@ final class AdminScreen extends Screen {
             button(g,11,134,57,part==0?"More":"Prices",false,()->{part=1-part;layout();});
             String rate="rate."+key.substring(key.indexOf('.')+1);
             if(key.startsWith("good.")&&panel.values().containsKey(rate))
-                button(g,70,134,60,"Live rate",false,()->field(rate));
+                button(g,70,134,60,"Ref. rate",false,()->field(rate));
             button(g,133,134,64,"Save",true,()->send(key,String.join(",",draft)));
         }else if(mode==Mode.FIELD||mode==Mode.CUSTOM){
             boolean custom=mode==Mode.CUSTOM;

@@ -76,7 +76,7 @@ public final class MarketStore {
             if(exists.test(id))goods.add(g);
         }
         Config c=new Config(policy,List.copyOf(goods),baseline,enabled);
-        Path s=root.resolve("market.bin");Market m;
+        Path s=root.resolve("market.bin");Market m;boolean upgraded=false;
         if(prior!=null){
             if(prior.config.baseline!=baseline)throw new IOException("Use the stock command for reconciliation");
             m=prior.market.reconfigure(policy,goods);
@@ -84,7 +84,13 @@ public final class MarketStore {
             int schema;
             try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){schema=in.readInt();}
             try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){m=Market.read(in,policy,goods);if(in.read()!=-1)throw new IOException("trailing state bytes");}
+            if(schema==4){
+                Path backup=root.resolve("pre-activity-budget.bin");
+                if(!Files.exists(backup))atomic(backup,out->Files.copy(s,out));
+                upgraded=true;
+            }
             if(schema==3){
+                upgraded=true;
                 Path backup=root.resolve("pre-exponential.bin");
                 if(!Files.exists(backup))atomic(backup,out->Files.copy(s,out));
             }
@@ -128,7 +134,7 @@ public final class MarketStore {
                 }catch(IOException rollback){prior.quarantine();failure.addSuppressed(rollback);}
                 throw failure;
             }
-        }else if(prior!=null||legacy||!Files.exists(s))store.save();
+        }else if(prior!=null||legacy||!Files.exists(s)||upgraded&&!store.quarantined())store.save();
         if(prior!=null)store.quarantined=false;return store;
     }
     private static String required(Properties p,String key)throws IOException{String s=p.getProperty(key);if(s==null||s.isBlank())throw new IOException("missing "+key);return s.trim();}
