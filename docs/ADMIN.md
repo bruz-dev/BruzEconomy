@@ -13,7 +13,7 @@ For an existing currency supply, keep the vendor closed until the baseline is re
 Run `/bruzeconomy admin` as a player with permission level 2. Use the mouse wheel to page through listings. Escape or right-click returns to the previous page. Changes are world-wide. A successful market edit closes open trading sessions and invalidates other operators’ snapshots.
 
 - **Sell** and **Buy** follow the player’s perspective. Use **+** to search registered items by display name or ID. Sell also accepts procurement tags. Select a listing to set its starting price, bounds and depth. **More** contains sector, minutes per unit, territory footprint and removal. Save commits both pages. Removing a listing deletes its pool. Change direction by removing and adding it in the other category.
-- **Live rate** changes a single pool’s marginal price within its bounds, keeping its item reserve and volume. It starts a fresh profitability trial. This applies immediately on Save and prices can still move. Changing **Start** recreates the pool with the specified starting depth.
+- **Live rate** changes a single pool’s marginal price within its bounds, keeping its depth and volume. It starts a fresh profitability trial. This applies immediately on Save and prices can still move. Changing **Start** recreates the pool with the specified starting depth.
 - **Recipes** shows disabled rules. Use **+** to search loaded recipes, switch between recipe ID and output, or enter an exact ID. Select a blocked rule and confirm to restore it. An overlapping rule can still block the recipe. Output matching uses the declared result. Use ID for dynamic outputs. The vendor remains Creative-only.
 - **Policy** controls trading, issuance, liquidity and sector disturbances. Rates are decimal fractions. The last page corrects estimated currency stock without altering accounts. Use only after auditing the actual supply.
 
@@ -28,8 +28,8 @@ All commands start with `/bruzeconomy` and require permission level 2.
 | Subcommand | Effect |
 | --- | --- |
 | `admin` | Open the operator menu in game. |
-| `status` | Check bank compatibility, trading switch, quarantine, active time, reserve, stock, credits and debits. |
-| `market` | Inspect supplier concentration, reserves, volumes and virtual profits. |
+| `status` | Check bank compatibility, trading switch, quarantine, active time, emergency issuance headroom, stock, credits and debits. |
+| `market` | Inspect supplier concentration, depth, volumes and virtual profits. |
 | `audit` | Compare estimated supply with standard Numismatics balances. |
 | `stock amount confirm` | Correct the estimated stock only. Saves a market backup and logs the change. |
 | `reload` | Validate the edited policy and catalogue, back up the old market, migrate compatible rows, close views and recheck the bank. |
@@ -52,14 +52,14 @@ good.minecraft\:iron_ingot=VENDOR_BUYS,metals,0.64,0.16,4.8,14.4,800,0
 good.bruzeconomy\:market_display=VENDOR_SELLS,information,48,16,160,14400,256,0
 ```
 
-In order, the fields are direction from the vendor's perspective, sector, initial spurs per unit, minimum, maximum, mean minutes per virtual unit per active player, starting item reserve and territory size. Territory size describes the footprint, independent of pricing. Changing initial price resets that pool. Changing only depth scales both reserves proportionally.
+In order, the fields are direction from the vendor's perspective, sector, initial spurs per unit, minimum, maximum, mean minutes per virtual unit per active player, starting exponential depth and territory size. Territory size describes the footprint, independent of pricing. Changing initial price resets that pool. Changing only depth scales sensitivity without moving price.
 
 ## Market controls
 
 - Each active minute, independent Poisson events consume goods from Sell pools and supply Buy pools. The active count samples movement and recent block interactions, excluding Creative, fake, dead and spectator players. With no active players, artificial volume and liquidity experiments stop. Sector shocks use shortMinHours/shortMaxHours (2–12) and longMinHours/longMaxHours (72–336). Set shortAmplitude and longAmplitude to zero to disable shocks.
-- Players move the same virtual reserves along the constant-product curve. The continuous order total (the difference between the virtual currency reserve endpoints) settles in whole spurs: round down for player sales and up for player purchases. Splitting adjacent fills at unchanged liquidity and external flow cannot improve the player's total; it may reduce sale proceeds or increase purchase costs. No free purchases, zero-payout sales or zero-item purchases. Units left is the maximum fill now, bounded by the pool, issuance headroom for sales and 4,096 units per order.
-- dailyCap defaults to 240 spurs per active player-day. All counters share a single issuance budget, replenished per minute and capped at six hours of current activity. The initial 60-spur opening allowance is granted once per world. Spending burns currency. The cap limits issuance speed and does not guarantee stable money supply.
-- Every trialMinutes (360 active minutes), the LP measures absolute daily profit from genuine turnover at ammFee (0.02) less dailyCost (0.0001) times average capital (twice the currency reserve). It compares paired windows with a random log-depth step probeStep (0.08) and moves half a step toward the better result. Set probeStep to zero to disable experiments. Scaling preserves price. Virtual events, fees and costs never touch player balances. See [simulation](SIMULATION.md).
+- Genuine player purchases move the price up by exp(q/depth); sales move it down by exp(-q/depth). The total integrates the exponential marginal price curve, continuing at the floor or ceiling for any remainder. Purchases round up and sales round down once per order. The exchange never runs out of items or artificial demand. Order limit denotes technical settlement limits (4,096 items, integer payment representation or emergency ledger headroom), not stock.
+- dailyCap is a soft issuance target per individual procurement market per active player-day (default 240). Each market accumulates credit at dailyCap × active / 1440 per minute, up to six hours of credit; actual payouts debit only that market. Negative credit attenuates only its future artificial demand by 1/(1 + debt/(dailyCap × active)). This never rejects a sale or takes liquidity from another item. The global 10^12-spur accounting ceiling remains an emergency backstop. Sustained sales at positive price floors can still create money.
+- Every trialMinutes (360 active minutes), the LP measures absolute daily profit from genuine turnover at ammFee (0.02) less dailyCost (0.0001) times average capital (twice marginal price times depth). It compares paired windows with a random log-depth step probeStep (0.08) and moves half a step toward the better result. Set probeStep to zero to disable experiments. Changing depth preserves price. Each market owns its profit trial and quote revision. Virtual events, fees and costs never touch player balances. See [simulation](SIMULATION.md).
 
 ## Settlement recovery
 
@@ -71,3 +71,7 @@ An orderly stop requests a world save before archiving a clean journal. The bank
 2. Match transaction UUIDs to the recorded prior balance, slot counts, quote and market counters. Cash sales have a cash-prefixed slot plan with before/after item IDs and counts; their recorded bank balance is not changed. Compare player and bank data with the last consistent backup. Do not blindly reissue money or goods.
 3. Restore a consistent backup or repair each affected domain under maintenance. Correct the stock estimate only after accounting for the actual balances.
 4. Run the reviewed reconciliation command, audit, test one small trade and checkpoint. Never delete market.bin to reset a market.
+
+## Exponential market upgrade (schema 4)
+
+Back up the entire world. The v3 snapshot migrates to schema 4, retaining the ledger, item volumes and marginal prices. Old item reserve / 2 becomes exponential depth, clamped to configured limits, matching local sensitivity before clamping. The old shared budget is discarded; LP trial statistics restart and local credit begins at zero. The first v3 load saves `pre-exponential.bin`. Existing policy keys and catalogue rows remain compatible. Resolve pending journals before trading; do not downgrade a schema-4 snapshot without a consistent world backup.

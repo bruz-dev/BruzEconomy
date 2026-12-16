@@ -21,13 +21,13 @@ public final class Simulation {
                     boolean arrives=random.nextDouble()<(sell?.06:.012)*active;
                     var q=m.quote(v.id(),n);
                     if(!arrives||q.accepted()!=n||(sell?q.total()<limit*n:q.total()>Math.min(wallet,limit*n)))continue;
-                    slip+=Math.abs(v.items()/(v.items()+(sell?n:-n))-1);
+                    slip+=Math.abs(q.total()/(n*v.marginal())-1);
                     trades++;m.commit(q,false);wallet+=sell?q.total():-q.total();
                 }
                 if(wallet!=m.money()||wallet<0||m.budget()<0)throw new AssertionError();
             }
         }
-        System.out.printf(Locale.ROOT,"%d,%s,%d,%d,%d,%d,%.4f,%.2f%n",seed,step==0?"fixed_k":"adaptive",trades,m.issued(),m.burned(),wallet,
+        System.out.printf(Locale.ROOT,"%d,%s,%d,%d,%d,%d,%.4f,%.2f%n",seed,step==0?"fixed_depth":"adaptive",trades,m.issued(),m.burned(),wallet,
             100*slip/trades,.02*(m.issued()+m.burned())-cost);
     }
     public static void main(String[] args){

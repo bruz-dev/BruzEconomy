@@ -19,10 +19,10 @@ final class AdminScreen extends Screen {
     private static final int[][] PAGES={{2,3,4,6},{1,5,7,0}};
     private static final String[] FIELDS={"","Sector","Start","Floor","Ceiling","Minutes","Depth","Chunks"};
     private static final String[] HELP={"","Shared supply or demand shocks","Opening spurs per unit. Changing resets the pool",
-        "Lowest marginal price","Highest marginal price","Minutes per unit per active player","Starting item liquidity • 32 to 1,000,000","Territory size • 0 to 25"};
-    private static final String[] LABELS={"Trading","Daily issuance","Virtual fee","Daily cost","Trial minutes","Probe step",
+        "Lowest marginal price","Highest marginal price","Minutes per unit per active player","Starting price depth • 32 to 1,000,000","Territory size • 0 to 25"};
+    private static final String[] LABELS={"Trading","Demand budget","Virtual fee","Daily cost","Trial minutes","Probe step",
         "Short min hours","Short max hours","Short strength","Long min hours","Long max hours","Long strength","Stock estimate"};
-    private static final String[] HINTS={"Allow players to trade","Spurs per active player-day • 1 to 1,000,000","Share of volume • 0 to 1",
+    private static final String[] HINTS={"Allow players to trade","Soft spurs per item market per active player-day","Share of volume • 0 to 1",
         "Share of capital • 0 to 1","Active minutes • 1 to 10,080","Log step • 0 to 0.3","2 to 48 hours","2 to 48 hours",
         "0 to 0.5","48 to 2,160 hours","48 to 2,160 hours","0 to 0.6","Ledger correction only. No bank transfer"};
     private enum Mode { LIST, PICK, POOL, FIELD, RULE, REMOVE, CUSTOM }

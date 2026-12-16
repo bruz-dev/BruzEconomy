@@ -7,11 +7,10 @@ public final class StoreTest {
         try{
             var s=MarketStore.open(root,id->true);if(!s.canTrade()||s.quarantined())throw new AssertionError("fresh world readiness");
             var cfg=root.resolve("economy.properties");
-            if(!s.market.openReserve() || s.market.budget()>Market.DEFAULT.dailyCap()/4)throw new AssertionError("opening reserve");
             s.save();
             long reserve=s.market.budget();
             s=MarketStore.open(root,id->true);
-            if(s.market.openReserve()||s.market.budget()!=reserve)throw new AssertionError("restart refill");
+            if(s.market.budget()!=reserve)throw new AssertionError("restart refill");
             Files.writeString(cfg,Files.readString(cfg).replace("experimentalTrading=true","experimentalTrading=false"));
             s=s.reload(id->true);
             if(s.canTrade()||s.market.budget()!=reserve)throw new AssertionError("pause");

@@ -181,7 +181,7 @@ public final class BruzEconomy {
         CommandDispatcher<CommandSourceStack> d=e.getDispatcher();
         d.register(Commands.literal("bruzeconomy").requires(s->s.hasPermission(2))
             .then(Commands.literal("admin").executes(c->admin(c.getSource(),()->{Admin.open(c.getSource().getPlayerOrException(),"");return 1;})))
-            .then(Commands.literal("status").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");var m=store.market;tell(c.getSource(),"Estimated stock "+m.money()+" | issued "+m.issued()+" | burned "+m.burned()+" | reserve "+m.budget()+" | active hour "+m.hour()+" | experimental="+store.config.experimentalTrading()+" | quarantined="+store.quarantined()+" | bank API="+bankReady);return 1;})))
+            .then(Commands.literal("status").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");var m=store.market;tell(c.getSource(),"Estimated stock "+m.money()+" | issued "+m.issued()+" | burned "+m.burned()+" | emergency issuance headroom "+m.budget()+" | active hour "+m.hour()+" | experimental="+store.config.experimentalTrading()+" | quarantined="+store.quarantined()+" | bank API="+bankReady);return 1;})))
             .then(Commands.literal("reload").executes(c->admin(c.getSource(),()->{
                 Catalogue next=new Catalogue();
                 store=store.reload(next::resolve,Catalogue::tag);
@@ -197,7 +197,7 @@ public final class BruzEconomy {
                 var m=store.market;
                 tell(c.getSource(),"Session supplier HHI "+concentration());
                 for(var v:m.views())tell(c.getSource(),String.format(Locale.ROOT,
-                    "%s %.4f spurs | %d traded | virtual %.2f items / %.2f spurs | LP %.3f/day",
+                    "%s %.4f spurs | %d traded | depth %.2f items / %.2f virtual spurs | LP %.3f/day",
                     v.id(),v.marginal(),v.volume(),v.items(),v.currency(),v.profit()));
                 return 1;
             })))
@@ -249,9 +249,6 @@ public final class BruzEconomy {
         @Override protected InteractionResult useWithoutItem(BlockState state,Level level,BlockPos pos,Player player,BlockHitResult hit){
             if(level instanceof ServerLevel l&&player instanceof ServerPlayer p){
                 if(!valid(p,l,pos,vendor)){p.sendSystemMessage(Component.literal("Exchange unavailable or access denied"));return InteractionResult.FAIL;}
-                if(vendor&&trading(p)&&store.market.openReserve()){
-                    try{store.save();}catch(IOException ex){LOG.error("Opening reserve save failed",ex);return InteractionResult.FAIL;}
-                }
                 p.openMenu(new SimpleMenuProvider((id,inv,owner)->vendor?new TerminalMenu.Vendor(id,inv,p,l,pos):new TerminalMenu.Display(id,inv,p,l,pos),Component.literal(vendor?"Bruz Central Exchange":"The Market Broker")));
             }
             return InteractionResult.sidedSuccess(level.isClientSide());

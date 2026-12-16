@@ -107,7 +107,6 @@ public final class ExchangeSmoke {
         var account=BankAdapter.account(p);
         test.assertTrue(account!=null && account.getBalance()==0,"empty authorized account");
         var m=BruzEconomy.store.market;
-        m.openReserve();
         inv.setItem(0,new ItemStack(Items.IRON_INGOT,3));
         var zero=m.quote("minecraft:iron_ingot",1);
         test.assertTrue(zero.accepted()==0 && zero.total()==0,"zero-payout quote");

@@ -87,7 +87,6 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         Comparator<Row> order=switch(sort){
             case 1->Comparator.comparingDouble(Row::price).reversed();
             case 2->Comparator.comparingDouble(Row::price);
-            case 3->Comparator.comparingInt(Row::remaining).reversed();
             default->Comparator.comparing(ExchangeScreen::name,String.CASE_INSENSITIVE_ORDER);
         };
         return menu.board.rows().stream().filter(r->r.sell()==(tab==0))
@@ -111,7 +110,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         center(g,label,x+w/2,y+4,active?INK:hot?CREAM:GOLD);
     }
     private static final int SIZE=32;
-    private static final String[] SORT={"Name","Price ↓","Price ↑","Units left"};
+    private static final String[] SORT={"Name","Price ↓","Price ↑"};
     private boolean quoted(Board b){
         return b!=null&&selected.equals(b.selected())&&quantity==b.requested()&&b.inventoryPayout()==(tab==0&&inventoryPayout);
     }
@@ -133,7 +132,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         lines.add(row.icon().getHoverName());
         lines.add(Component.literal("§6"+decimal(row.price())+" §espurs / unit"));
         if(row.sell()){
-            lines.add(Component.literal("§7Units left  §f"+String.format(Locale.ROOT,"%,d",row.remaining())));
+            lines.add(Component.literal("§7Order limit  §f"+String.format(Locale.ROOT,"%,d",row.remaining())));
             lines.add(Component.literal("§7In inventory  §b"+String.format(Locale.ROOT,"%,d",held(row))));
         }
         tooltip=lines;
@@ -178,7 +177,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         g.renderItem(r.icon(),38,27);
         text(g,fit(name(r),134),59,31,CREAM);
         center(g,decimal(r.price())+" spurs / unit",104,49,GOLD);
-        center(g,(r.sell()?r.remaining()+" left   ·   ":"")+held(r)+" held",104,61,MUTED);
+        center(g,r.sell()?held(r)+" held":"Unlimited stock",104,61,MUTED);
         control(g,53,75,20,"-",false,x,y);
         art(g,76,75,398,118,56,16);
         control(g,135,75,20,"+",false,x,y);
@@ -188,7 +187,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         boolean can=ready&&b.accepted()>0&&(r.sell()?held(r)>=b.accepted():b.funds()>=b.total());
         String note=stale()?"Stale":b.funds()<0?"Trading paused":quantity==0?"Enter quantity":
             busy()?"...":!b.message().isEmpty()?b.message():!ready?"":b.accepted()==0?
-            (r.remaining()==0?"Unavailable":"Try more units"):!can?(r.sell()?"Not enough items":"Insufficient funds"):
+            (r.remaining()==0?"Settlement limit":"Try more units"):!can?(r.sell()?"Not enough items":"Insufficient funds"):
             b.accepted()<quantity?"Partial fill":"";
         center(g,fit(note,180),104,98,GOLD);
         if(ready&&b.accepted()>0)center(g,b.accepted()+" of "+quantity+"  ·  "+b.total()+" spurs total",104,114,CREAM);

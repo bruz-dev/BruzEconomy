@@ -80,7 +80,15 @@ public final class MarketStore {
         if(prior!=null){
             if(prior.config.baseline!=baseline)throw new IOException("Use the stock command for reconciliation");
             m=prior.market.reconfigure(policy,goods);
-        }else if(Files.exists(s)){try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){m=Market.read(in,policy,goods);if(in.read()!=-1)throw new IOException("trailing state bytes");}}
+        }else if(Files.exists(s)){
+            int schema;
+            try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){schema=in.readInt();}
+            try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){m=Market.read(in,policy,goods);if(in.read()!=-1)throw new IOException("trailing state bytes");}
+            if(schema==3){
+                Path backup=root.resolve("pre-exponential.bin");
+                if(!Files.exists(backup))atomic(backup,out->Files.copy(s,out));
+            }
+        }
         else {if(Files.exists(root.resolve("pending.log")))throw new IOException("journal exists without market state");m=new Market(policy,goods,baseline,new SecureRandom().nextLong());}
         m.configureEvents(new Market.Events(
             Integer.parseInt(p.getProperty("shortMinHours","2")),Integer.parseInt(p.getProperty("shortMaxHours","12")),
@@ -158,7 +166,7 @@ public final class MarketStore {
             longMinHours=72
             longMaxHours=336
             longAmplitude=0.4
-            # direction,sector,initial,min,max,minutesPerEvent,initialItems,chunkEquivalent
+            # direction,sector,initial,min,max,minutesPerEvent,initialDepth,chunkEquivalent
             """);
         for(var g:Market.defaults())b.append("good.").append(g.id().replace(":","\\:")).append('=').append(row(g)).append('\n');
         return b.toString();
