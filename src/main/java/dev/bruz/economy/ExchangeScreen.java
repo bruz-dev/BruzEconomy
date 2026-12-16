@@ -133,7 +133,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         lines.add(Component.literal("§6"+decimal(row.price())+" §espurs / unit"));
         if(row.sell()){
             lines.add(Component.literal("§7Units left  §f"+String.format(Locale.ROOT,"%,d",row.remaining())));
-            lines.add(Component.literal("§7In inventory  §b"+held(row)));
+            lines.add(Component.literal("§7In inventory  §b"+String.format(Locale.ROOT,"%,d",held(row))));
         }
         tooltip=lines;
     }
@@ -191,8 +191,8 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         Board b=menu.board;
         text(g,fit(title.getString(),vendor?119:164),26,12,CREAM);
         if(vendor&&b!=null){
-            right(g,b.funds()<0?"Paused":fit(""+b.funds(),40),195,12,GOLD);
-            art(g,143,11,345,96,12,10);
+            right(g,b.funds()<0?"Paused":fit(""+b.funds(),36),195,12,GOLD);
+            art(g,147,11,345,96,12,10);
             if(over(x,y,140,7,56,15)&&b.funds()>=0)tip(b.funds()+" spurs");
         }
         List<Row> rows=visible();

@@ -12,7 +12,7 @@ import java.util.function.Function;
 
 /** World-local state and conservative write-ahead journal. No automatic replay of external side effects. */
 public final class MarketStore {
-    public record Config(Market.Policy policy,List<Market.Good> goods,long baseline,int radius,boolean experimentalTrading,Set<String> dimensions) {}
+    public record Config(Market.Policy policy,List<Market.Good> goods,long baseline,boolean experimentalTrading) {}
     private final Path root,state,journal;
     public final Config config;
     public final Market market;
@@ -42,12 +42,12 @@ public final class MarketStore {
         if(!Files.exists(cfg))atomic(cfg,out->out.write(defaultConfig().getBytes(StandardCharsets.UTF_8)));
         Properties p=new Properties();try(var reader=Files.newBufferedReader(cfg)){p.load(reader);}
         boolean legacy=p.containsKey("moneyPerParticipant")&&!p.containsKey("ammFee");
-        Market.Policy policy=legacy?Market.DEFAULT:new Market.Policy(integer(p,"dailyCap"),number(p,"ammFee"),
+        Market.Policy policy=legacy?new Market.Policy(Math.max(1,(int)Math.round(integer(p,"dailyCap")*.16)),
+            Market.DEFAULT.fee(),Market.DEFAULT.cost(),Market.DEFAULT.trialMinutes(),Market.DEFAULT.step()):new Market.Policy(integer(p,"dailyCap"),number(p,"ammFee"),
             number(p,"dailyCost"),integer(p,"trialMinutes"),number(p,"probeStep"));
-        long baseline=Long.parseLong(required(p,"baseline"));int radius=integer(p,"radius");boolean enabled=bool(required(p,"experimentalTrading"));
-        if(baseline<0||baseline>Market.MAX_STOCK||radius<1||radius>1024)throw new IOException("baseline/radius out of range");
-        Set<String> dimensions=Set.copyOf(Arrays.asList(p.getProperty("dimensions","minecraft:overworld").split(",",-1)));
-        if(dimensions.stream().anyMatch(key->!key.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")))throw new IOException("Invalid dimension");
+        long baseline=Long.parseLong(required(p,"baseline"));boolean enabled=bool(required(p,"experimentalTrading"));
+        if(baseline<0||baseline>Market.MAX_STOCK)throw new IOException("baseline out of range");
+        Set<String> originalKeys=Set.copyOf(p.stringPropertyNames());
         // Explicit items win. The first matching tag in lexical order owns any remaining item.
         for(String k:new TreeSet<>(p.stringPropertyNames()))if(k.startsWith("tag.")){
             String row=required(p,k);
@@ -56,22 +56,12 @@ public final class MarketStore {
         }
         List<Market.Good> goods=new ArrayList<>();for(String k:new TreeSet<>(p.stringPropertyNames()))if(k.startsWith("good.")){
             String id=k.substring(5);
-            String[] x=required(p,k).split(",",-1);
-            if(x.length!=(legacy?9:8))throw new IOException("bad catalogue row "+id);
-            var direction=Market.Direction.valueOf(x[0]);
-            double multiplier=legacy?(id.equals("bruzfactions:large_claimblock")?.24:.16):1;
-            double price=Double.parseDouble(x[2])*multiplier;
-            double rate=Double.parseDouble(x[5]);
-            int chunks=Integer.parseInt(x[7]);
-            double interval=legacy?1440/(rate>0?rate:chunks==1?10:.4):rate;
-            double depth=legacy?Math.max(256,Math.max(price*4,rate*8)):Double.parseDouble(x[6]);
-            var g=new Market.Good(id,direction,x[1],price,Double.parseDouble(x[3])*multiplier,
-                Double.parseDouble(x[4])*multiplier,interval,depth,chunks);
+            var g=parseGood(id,required(p,k),legacy);
             if(g.direction()==Market.Direction.VENDOR_BUYS&&(id.startsWith("numismatics:")||id.startsWith("bruzeconomy:")||id.startsWith("bruzterrain:")||id.startsWith("bruzfactions:")||id.startsWith("tacz:")))throw new IOException("prohibited procurement "+id);
             if(id.equals("bruzeconomy:vendor")||id.startsWith("numismatics:"))throw new IOException("unsupported catalogue item "+id);
             if(exists.test(id))goods.add(g);
         }
-        Config c=new Config(policy,List.copyOf(goods),baseline,radius,enabled,dimensions);
+        Config c=new Config(policy,List.copyOf(goods),baseline,enabled);
         Path s=root.resolve("market.bin");Market m;
         if(prior!=null){
             if(prior.config.baseline!=baseline)throw new IOException("Use the stock command for reconciliation");
@@ -92,7 +82,13 @@ public final class MarketStore {
             converted.keySet().removeIf(key->key.toString().startsWith("good."));
             for(String key:p.stringPropertyNames())if(converted.containsKey(key)&&!key.equals("dailyCap"))
                 converted.setProperty(key,p.getProperty(key));
-            for(var g:goods)converted.setProperty("good."+g.id(),row(g));
+            converted.setProperty("dailyCap",Integer.toString(policy.dailyCap()));
+            for(String key:originalKeys){
+                if(key.startsWith("good.")||key.startsWith("tag.")){
+                    String id=key.startsWith("good.")?key.substring(5):"tag:template";
+                    converted.setProperty(key,row(parseGood(id,required(p,key),true)));
+                }
+            }
             atomic(cfg,out->converted.store(out,"AMM migration. Original settings retained in pre-amm.properties"));
         }
         if(prior!=null||legacy||!Files.exists(s))store.save();
@@ -102,6 +98,19 @@ public final class MarketStore {
     private static int integer(Properties p,String k)throws IOException{return Integer.parseInt(required(p,k));}
     private static double number(Properties p,String k)throws IOException{return Double.parseDouble(required(p,k));}
     private static boolean bool(String s)throws IOException{if(!s.equals("true")&&!s.equals("false"))throw new IOException("invalid boolean");return Boolean.parseBoolean(s);}
+    private static Market.Good parseGood(String id,String value,boolean legacy)throws IOException{
+        String[] x=value.split(",",-1);
+        if(x.length!=(legacy?9:8))throw new IOException("bad catalogue row "+id);
+        var direction=Market.Direction.valueOf(x[0]);
+        double multiplier=legacy?(id.equals("bruzfactions:large_claimblock")?.24:.16):1;
+        double price=Double.parseDouble(x[2])*multiplier;
+        double rate=Double.parseDouble(x[5]);
+        int chunks=Integer.parseInt(x[7]);
+        double interval=legacy?1440/(rate>0?rate:chunks==1?10:.4):rate;
+        double depth=legacy?Math.max(256,Math.max(price*4,rate*8)):Double.parseDouble(x[6]);
+        return new Market.Good(id,direction,x[1],price,Double.parseDouble(x[3])*multiplier,
+            Double.parseDouble(x[4])*multiplier,interval,depth,chunks);
+    }
     private static String row(Market.Good g){
         return g.direction()+","+g.sector()+","+g.base()+","+g.min()+","+g.max()+","+g.intervalMinutes()+","+g.depth()+","+g.chunkEquivalent();
     }
@@ -109,8 +118,6 @@ public final class MarketStore {
         StringBuilder b=new StringBuilder("""
             experimentalTrading=true
             baseline=0
-            radius=64
-            dimensions=minecraft:overworld
             dailyCap=240
             ammFee=0.02
             dailyCost=0.0001

@@ -22,11 +22,17 @@ abstract class TerminalMenu extends AbstractContainerMenu {
     Board board;
     long receivedAt;
 
-    TerminalMenu(MenuType<?> type,int id,ServerPlayer owner,ServerLevel level,BlockPos pos) {
+    TerminalMenu(MenuType<?> type,int id,Inventory inv,ServerPlayer owner,ServerLevel level,BlockPos pos) {
         super(type,id);
         this.owner=owner;
         this.level=level;
         this.pos=pos.immutable();
+        // Keep pickups and settlement changes synchronized while the custom grid is open.
+        for(int i=0;i<36;i++)addSlot(new Slot(inv,i,0,0){
+            @Override public boolean isActive(){return false;}
+            @Override public boolean mayPlace(ItemStack stack){return false;}
+            @Override public boolean mayPickup(Player player){return false;}
+        });
     }
 
     @Override public final boolean stillValid(Player p) {
@@ -64,20 +70,14 @@ abstract class TerminalMenu extends AbstractContainerMenu {
 
     static final class Display extends TerminalMenu {
         Display(int id,Inventory inv,ServerPlayer p,ServerLevel l,BlockPos pos) {
-            super(BruzEconomy.DISPLAY_MENU.get(),id,p,l,pos);
+            super(BruzEconomy.DISPLAY_MENU.get(),id,inv,p,l,pos);
         }
     }
     static final class Vendor extends TerminalMenu {
         int quotedAt;
         int lastOrder=-1000;
         Vendor(int id,Inventory inv,ServerPlayer p,ServerLevel l,BlockPos pos) {
-            super(BruzEconomy.VENDOR_MENU.get(),id,p,l,pos);
-            // Keep pickups and settlement changes synchronized while the custom grid is open.
-            for(int i=0;i<36;i++)addSlot(new Slot(inv,i,0,0){
-                @Override public boolean isActive(){return false;}
-                @Override public boolean mayPlace(ItemStack stack){return false;}
-                @Override public boolean mayPickup(Player player){return false;}
-            });
+            super(BruzEconomy.VENDOR_MENU.get(),id,inv,p,l,pos);
         }
         void order(ServerPlayer p,Order request) {
             if(p!=owner || p.containerMenu!=this || request.menu()!=containerId || !session.equals(request.session())

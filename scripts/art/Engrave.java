@@ -69,42 +69,32 @@ class Engrave {
         ImageIO.write(canvas,"png",new File(ROOT+"gui/exchange.png"));
     }
     static void tiles()throws Exception{
-        start(64,64);
+        start(32,32);
         // Enamel, stove brass, silver, lava lamp.
         int[] main={0x2b2432,0xc78339,0x837989,0xffc537,0x993b29,0xe88b22,0x6d2530,0x442327};
         int[] high={0x57495b,0xffde8a,0xd0c4ae,0xfffabb,0xe18150,0xffd654,0xd65f4d,0x77432f};
         int[] low={0x171524,0x7d3b23,0x493c48,0xed732a,0x612621,0xa64b21,0x421528,0x2a161e};
         for(int i=0;i<8;i++){
-            int x=(i%4)*16,y=i/4*16;
-            box(x,y,16,16,low[i]);box(x,y,15,14,high[i]);box(x+1,y+1,14,13,main[i]);
-            box(x+1,y+2,14,1,high[i]);box(x+1,y+13,14,1,low[i]);box(x+2,y+4,1,8,high[i]);
-            if(i==3){box(x+4,1,8,13,0xffdf6a);box(x+6,3,4,10,GLINT);}
+            int x=(i%4)*8,y=i/4*8;
+            box(x,y,8,8,main[i]);box(x,y,8,1,high[i]);box(x,y+7,8,1,low[i]);
+            if(i==3)box(x+2,y+1,4,6,GLINT);
+            if(i==7)box(x,y+4,8,1,low[i]);
         }
-        // Monocle, brows and moustache on a glowing, coal-flecked face.
-        box(0,32,16,16,0xf79827);box(0,32,16,3,0xffce43);box(0,45,16,3,0xc2591f);
-        for(int i:new int[]{1,5,9,14})box(i,33+i%2,2,1,0xffef73);
-        box(0,36,7,4,0x773123);box(9,36,7,4,0x773123);
-        box(1,37,5,2,GLINT);box(10,37,5,2,GLINT);
-        box(4,37,2,2,EDGE);box(10,37,2,2,EDGE);
-        g.setColor(new Color(EDGE));g.drawOval(8,34,7,7);g.setColor(new Color(LIGHT));g.drawOval(8,33,7,7);
-        box(14,41,1,5,LIGHT);
-        for(int i=0;i<6;i++){
-            int y=42+(i<2?1:i<5?2:1);
-            box(7-i,y,1,2,EDGE);box(8+i,y,1,2,EDGE);
-        }
-        box(7,41,2,2,LIGHT);
-        // A dial, an exchange seal and cutout reflections.
-        box(16,32,16,16,EDGE);gear(24,40,7);
-        g.setColor(new Color(GLINT));g.drawLine(24,40,28,36);
-        box(32,32,16,16,0x672132);coin(34,39);coin(37,36);coin(37,33);
-        for(int i=0;i<16;i++){
-            box(48+i,32,1,1,0xabe8ed);box(48+i,47,1,1,0x84a9ba);
-            if(i>1&&i<7)box(48+i,40-i,1,2,0xf3fff5);
-            if(i>9&&i<14)box(48+i,55-i,1,1,0xc5e6e8);
-        }
-        box(0,48,16,16,0x351721);box(2,50,12,12,0x73313b);
-        for(int i=0;i<4;i++)box(4+2*i,60-i*2,2,1+2*i,LIGHT);
-        box(3,61,10,1,BRASS);
+        // Eight-pixel blaze face, single amber monocle and dark brows.
+        box(0,16,8,8,0xffb324);box(0,16,8,1,0xffda50);
+        box(0,18,3,2,EDGE);box(5,18,3,2,EDGE);
+        box(0,18,2,1,GLINT);box(6,18,2,1,GLINT);
+        box(4,17,4,1,LIGHT);box(4,18,1,3,LIGHT);box(5,20,3,1,LIGHT);
+        box(7,21,1,3,BRASS);box(2,22,4,1,SHADOW);
+        box(8,16,8,8,EDGE);rounded(8,16,8,8,BRASS);rounded(9,17,6,6,0x493038);
+        box(11,19,2,2,LIGHT);box(13,18,1,1,GLINT);
+        box(16,16,8,8,0x692232);rounded(16,16,8,8,BRASS);rounded(17,17,6,6,LIGHT);
+        box(19,18,2,4,BRASS);
+        box(0,24,8,8,0x782536);
+        for(int i=0;i<3;i++)box(1+2*i,29-i,2,i+2,LIGHT);
+        for(int i=0;i<8;i++)box(8+i,24,1,8,new int[]{0x512127,0x914527,0x743321,0xa3562d}[i%4]);
+        box(16,24,8,8,BRASS);box(16,24,8,1,LIGHT);box(17,27,6,3,EDGE);
+        for(int i=0;i<8;i++)box(24,24+i,8,1,new int[]{LIGHT,0xecaa42,BRASS,SHADOW}[i%4]);
         ImageIO.write(canvas,"png",new File(ROOT+"block/details.png"));
     }
     public static void main(String[] args)throws Exception{frame();tiles();}
