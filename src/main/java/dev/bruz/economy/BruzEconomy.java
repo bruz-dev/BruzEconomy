@@ -203,11 +203,10 @@ public final class BruzEconomy {
                 var ledger=m.ledger;
                 tell(c.getSource(),"Microspurs since migration | opening "+ledger.opening()+" | earned "+ledger.earned()
                     +" | allocated "+ledger.allocated()+" | issued "+ledger.issued()+" | outstanding "+ledger.outstanding());
-                for(var v:m.views())tell(c.getSource(),String.format(Locale.ROOT,
-                    "%s %.6f spurs | %d traded | %s %.2f | %s %.2f",
-                    v.id(),v.marginal(),v.volume(),
-                    v.direction()==Market.Direction.VENDOR_BUYS?String.format(Locale.ROOT,"budget %.3f/h | submitted",v.hourlyDemand()):"depth",v.items(),
-                    v.direction()==Market.Direction.VENDOR_BUYS?"procurement reserve":"virtual capital",v.currency()));
+                for(var v:m.views())tell(c.getSource(),v.direction()==Market.Direction.VENDOR_BUYS?
+                    String.format(Locale.ROOT,"%s %.6f spurs | %d traded | budget %.3f/h | submitted %.2f | procurement reserve %.2f",
+                        v.id(),v.marginal(),v.volume(),v.hourlyDemand(),v.items(),v.currency()):
+                    String.format(Locale.ROOT,"%s %.0f spurs/unit (fixed) | %d purchased",v.id(),v.marginal(),v.volume()));
                 return 1;
             })))
             .then(Commands.literal("stock").then(Commands.argument("amount",LongArgumentType.longArg(0,Market.MAX_STOCK))
