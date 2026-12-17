@@ -31,9 +31,69 @@ public final class StoreTest {
             m.views().getFirst().currency()!=7.25||m.views().getFirst().volume()!=19||m.money()!=70||
             m.burned()!=30||m.issued()!=90)throw new AssertionError("schema 5 upgrade");
     }
+    static void schemaSix(Path root)throws Exception{
+        Files.createDirectories(root);
+        Path file=root.resolve("market.bin");
+        Files.writeString(root.resolve("economy.properties"),"""
+            experimentalTrading=true
+            baseline=0
+            dailyCap=240
+            good.test\\:ore=VENDOR_BUYS,metals
+            good.test\\:shop=VENDOR_SELLS,shop,10,1,20,60,256,0
+            """);
+        var ore=Market.resource("test:ore","metals");
+        var shop=new Market.Good("test:shop",Market.Direction.VENDOR_SELLS,"shop",10,1,20,60,256,0);
+        try(var out=new java.io.DataOutputStream(Files.newOutputStream(file))){
+            out.writeInt(6);out.writeUTF(Market.DEFAULT.toString());
+            for(long x:new long[]{77,100,240,9,8,3})out.writeLong(x);
+            for(double x:new double[]{1,60,1,2,.75})out.writeDouble(x);
+            out.writeInt(2);
+            for(var g:List.of(ore,shop)){
+                out.writeUTF(g.toString());
+                out.writeDouble(g.sell()?0:12);
+                out.writeDouble(g.sell()?2.1234569:0);
+                out.writeDouble(g.sell()?5:0);
+                out.writeLong(10);out.writeLong(7);
+            }
+        }
+        byte[] original=Files.readAllBytes(file);
+        Files.writeString(root.resolve("pending.log"),"INVENTORY");
+        try{MarketStore.open(root,x->true);throw new AssertionError("unresolved upgrade");}
+        catch(java.io.IOException expected){}
+        Files.delete(root.resolve("pending.log"));
+        if(!Arrays.equals(original,Files.readAllBytes(file)))throw new AssertionError("mutated old state");
+        // Interrupted after backup, before the snapshot rename.
+        Files.copy(file,root.resolve("pre-clearing.bin"));
+        var store=MarketStore.open(root,x->true);
+        var m=store.market;
+        if(m.ledger.opening()!=2123456||m.budget()!=2123456||m.money()!=105||m.issued()!=8||
+            m.burned()!=3||m.referencePrice(shop.id())!=12||m.ledger.window()!=1||m.playerHours()!=1)
+            throw new AssertionError("schema 6 import");
+        UUID player=UUID.randomUUID();
+        m.submit(player,m.quote(ore.id(),4));
+        m.partialTicks=143;m.partialActivity=7;store.save();
+        store=MarketStore.open(root,x->true);
+        if(store.market.remaining()!=1057||store.market.partialActivity!=7)throw new AssertionError("partial second restore");
+        Properties p=store.settings();
+        p.setProperty("clearingSeconds","15");p.setProperty("hourlyRate","0");
+        store=store.edit(p,x->true,k->List.of());
+        for(int i=0;i<4;i++){
+            store=MarketStore.open(root,x->true);
+            if(store.measure(15)!=(i==3))throw new AssertionError("early/late clearing");
+        }
+        store=MarketStore.open(root,x->true);
+        m=store.market;
+        if(m.remaining()!=300||m.ledger.claim(player)!=2290122||m.ledger.window()!=2||
+            m.ledger.earned()!=166666||!Arrays.equals(original,Files.readAllBytes(root.resolve("pre-clearing.bin"))))
+            throw new AssertionError("boundary accounting");
+        store.measure(15);
+        if(store.market.ledger.claim(player)!=2290122||store.market.ledger.window()!=3||
+            store.market.ledger.earned()!=166666)throw new AssertionError("duplicate or mispriced window");
+    }
     public static void main(String[] args)throws Exception{
         Path root=Files.createTempDirectory("bruz-test-");
         try{
+            schemaSix(root.resolve("six"));
             upgrade(root.resolve("old"));
             var s=MarketStore.open(root,id->true);if(!s.canTrade()||s.quarantined())throw new AssertionError("fresh world readiness");
             var cfg=root.resolve("economy.properties");

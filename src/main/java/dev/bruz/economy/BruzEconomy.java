@@ -115,7 +115,7 @@ public final class BruzEconomy {
         }catch(Exception e){store=null;LOG.error("BruzEconomy unavailable: state/config could not load",e);}
     }
     private void stop(ServerStoppingEvent event){
-        if(store==null)return;
+        if(store==null||store.quarantined())return;
         try{
             store.save();
             if(!store.quarantined() && Files.exists(root.resolve("pending.log")) && server.saveEverything(false,true,true))
@@ -200,6 +200,9 @@ public final class BruzEconomy {
             .then(Commands.literal("market").executes(c->admin(c.getSource(),()->{
                 var m=store.market;
                 tell(c.getSource(),"Window "+m.ledger.window()+" | ticks remaining "+m.remaining());
+                var ledger=m.ledger;
+                tell(c.getSource(),"Microspurs since migration | opening "+ledger.opening()+" | earned "+ledger.earned()
+                    +" | allocated "+ledger.allocated()+" | issued "+ledger.issued()+" | outstanding "+ledger.outstanding());
                 for(var v:m.views())tell(c.getSource(),String.format(Locale.ROOT,
                     "%s %.6f spurs | %d traded | %s %.2f | %s %.2f",
                     v.id(),v.marginal(),v.volume(),

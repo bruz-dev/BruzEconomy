@@ -48,7 +48,7 @@ public final class Budget {
             String name=k.substring(6);
             if(!name.matches("[a-z0-9 _-]{1,32}")||name.isBlank()||!name.equals(name.strip()))throw new IllegalArgumentException("Use lowercase group names");
             groups.putIfAbsent(name,new ArrayList<>());
-            base.put(name,number(settings.get(k),100)/100);
+            base.put(name,number(settings.get(k),1e6)/100);
         }
         if(groups.size()>512)throw new IllegalArgumentException("Too many groups");
         boolean implicit=base.isEmpty();
@@ -60,6 +60,8 @@ public final class Budget {
         sum=groups.keySet().stream().mapToDouble(base::get).sum();
         for(String k:settings.keySet())if(k.startsWith("trend.")){
             String node=k.substring(6);
+            if(!node.matches("[a-z0-9 _-]{1,32}|[a-z0-9_.-]+:[a-z0-9_./-]+")||node.length()>128)
+                throw new IllegalArgumentException("Invalid trend ID");
             String[] fields=settings.get(k).split(",",-1);
             if(fields.length!=3)throw new IllegalArgumentException("Use enabled,volatility,maximum");
             boolean active=flag(fields[0]);

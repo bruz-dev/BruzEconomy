@@ -96,7 +96,34 @@ public final class CoreTest {
         m.tickMinute(1);
         check(m.ledger.reserve("test:silver")==silver);
     }
+    static void horizons(){
+        var random=new Random(71);
+        double[] z=new double[7];
+        double fast=0,slow=0;
+        for(int n=0;n<10000;n++){
+            double a=z[0],b=z[6];
+            Budget.evolve(z,random,3600);
+            fast+=Math.pow(z[0]-a,2);slow+=Math.pow(z[6]-b,2);
+        }
+        check(slow<fast/100);
+        Properties p=new Properties();
+        var goods=List.of(Market.resource(ORE,"ore"));
+        for(String invalid:List.of("-1","Infinity","NaN")){
+            p.setProperty("group.ore",invalid);
+            try{new Budget(p,goods,240);throw new AssertionError("invalid budget");}
+            catch(IllegalArgumentException expected){}
+        }
+        p.setProperty("group.ore","120");
+        close(new Budget(p,goods,240).baseline("ore"),1);
+        p.setProperty("group.ore","30");
+        p.setProperty("group.empty","70");
+        var m=new Market(Market.DEFAULT,goods,0,33);
+        m.configure(new Budget(p,goods,240));
+        m.tickMinute(60);
+        check(m.ledger.earned()==10000000&&m.ledger.allocated()==3000000);
+    }
     public static void main(String[] args)throws Exception{
+        horizons();
         clearing();trends();
         var policy=new Market.Policy(1440,120,12,15,.35,0);
         var c=new Market.Good("test:c",Market.Direction.VENDOR_BUYS,"food",10,1,100,60,256,0);

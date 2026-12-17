@@ -30,12 +30,13 @@ public final class Clearing {
     public long claim(UUID player){return claims.getOrDefault(player,0L);}
     public long outstanding(){return issued-converted;}
     private Book book(String id){return books.computeIfAbsent(id,k->new Book());}
-    public long reserve(String id){return book(id).reserve;}
-    public long total(String id){return book(id).total;}
-    public long personal(String id,UUID player){return book(id).orders.getOrDefault(player,0L);}
-    public Result last(String id,UUID player){return book(id).results.getOrDefault(player,new Result(0,0,0));}
+    private static final Book EMPTY=new Book();
+    public long reserve(String id){return books.getOrDefault(id,EMPTY).reserve;}
+    public long total(String id){return books.getOrDefault(id,EMPTY).total;}
+    public long personal(String id,UUID player){return books.getOrDefault(id,EMPTY).orders.getOrDefault(player,0L);}
+    public Result last(String id,UUID player){return books.getOrDefault(id,EMPTY).results.getOrDefault(player,new Result(0,0,0));}
     public double price(String id){
-        var b=book(id);
+        var b=books.getOrDefault(id,EMPTY);
         return b.lastSupply==0?-1:b.lastReserve/(double)Market.UNIT/b.lastSupply;
     }
     void migrate(String id,double credit){

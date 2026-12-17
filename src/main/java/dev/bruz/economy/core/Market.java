@@ -65,7 +65,7 @@ public final class Market {
     // Procurement credit is real issuance authority, not virtual liquidity.
     private static final class Pool {
         final Good good;
-        double price,credit,supply;
+        double price;
         long volume,version;
         Pool(Good g){good=g;price=g.sell()?0:g.base;}
         // Exclusive purchases travel up a capped exponential curve.
@@ -106,8 +106,12 @@ public final class Market {
         }
         configure(new Budget(new Properties(),goods,p.dailyCap));
     }
+    private long nextRevision(){
+        revision=Math.incrementExact(revision);
+        return revision;
+    }
     public long money(){return Math.addExact(baseline,Math.subtractExact(issued(),burned));}
-    public long budget(){return Math.addExact(ledger.opening,ledger.allocated)-ledger.issued;}
+    public long budget(){return Math.subtractExact(Math.addExact(ledger.opening,ledger.allocated),ledger.issued);}
     public double playerHours(){return playerMinutes/60;}
     public double referencePrice(String id){
         Pool p=pools.get(id);
@@ -119,7 +123,7 @@ public final class Market {
     public void reconcile(long stock){
         if(stock<0||stock>MAX_STOCK)throw new IllegalArgumentException("stock");
         baseline=Math.subtractExact(stock,Math.subtractExact(issued(),burned));
-        for(Pool p:pools.values())p.version=++revision;
+        for(Pool p:pools.values())p.version=nextRevision();
     }
     /** Measured player-seconds in one 300-tick window. */
     public void tickQuarter(int seconds){
@@ -130,10 +134,8 @@ public final class Market {
         budget.advance(ledger.trends,seed,period);
         shares=budget.effective(ledger.trends);
         ledger.elapsed+=15;
-        if(ledger.elapsed==budget.interval){
-            recentIssued+=ledger.close()/(double)UNIT;
-            if(pending!=null)activate();
-        }
+        boolean boundary=ledger.elapsed==budget.interval;
+        if(boundary)recentIssued+=ledger.close()/(double)UNIT;
         double decay=Math.exp(-.25/policy.memoryMinutes);
         recentIssued*=decay;
         recentBurned*=decay;
@@ -146,8 +148,9 @@ public final class Market {
                 p.move(-seconds/60d*(1-policy.sinkResponse*imbalance)/p.good.intervalMinutes);
                 if(p.price==before)continue;
             }
-            p.version=++revision;
+            p.version=nextRevision();
         }
+        if(boundary&&pending!=null)activate();
     }
     public void tickMinute(double active){
         if(!range(active,0,100000))throw new IllegalArgumentException("population");
@@ -183,7 +186,7 @@ public final class Market {
         Pool p=pools.get(q.id);
         p.volume=Math.addExact(p.volume,q.accepted);
         ledger.submit(q.id,player,q.accepted);
-        p.version=++revision;
+        p.version=nextRevision();
     }
     public void commit(Quote q,boolean allowPartial){
         if(q==null||q.direction!=Direction.VENDOR_SELLS||!quote(q.id,q.requested).equals(q)||q.accepted<=0||q.total<=0||(!allowPartial&&q.accepted!=q.requested))
@@ -194,7 +197,7 @@ public final class Market {
         burned=Math.addExact(burned,q.total);
         recentBurned+=q.total;
         p.move(q.accepted);
-        p.volume=volume;p.version=++revision;
+        p.volume=volume;p.version=nextRevision();
     }
     public List<View> views(){
         return pools.values().stream().map(p->new View(p.good.id,p.good.direction,p.good.sector,referencePrice(p.good.id),
@@ -207,7 +210,7 @@ public final class Market {
         if(pool==null||pool.good.sell()||!range(price,pool.good.min,pool.good.max))
             throw new IllegalArgumentException("Only exclusive prices can be set within bounds");
         pool.price=price;
-        pool.version=++revision;
+        pool.version=nextRevision();
     }
     public List<Good> goods(){return pools.values().stream().map(p->p.good).toList();}
     private Spec current(){return new Spec(policy,goods(),budget);}
@@ -237,7 +240,7 @@ public final class Market {
                 p.volume=old.volume;
                 if(!g.sell()&&g.base==old.good.base)p.price=Math.clamp(old.price,g.min,g.max);
             }
-            p.version=++revision;
+            p.version=nextRevision();
             pools.put(g.id,p);
         }
         policy=pending.policy;
@@ -352,15 +355,16 @@ public final class Market {
         if(in.readInt()!=m.pools.size())throw new IOException("Catalogue mismatch");
         for(Pool p:m.pools.values()){
             if(!in.readUTF().equals(p.good.toString()))throw new IOException("Pool settings changed. Restore config and use reload");
+            double credit=0,supply=0;
             if(v==6){
-                p.price=in.readDouble();p.credit=in.readDouble();p.supply=in.readDouble();
+                p.price=in.readDouble();credit=in.readDouble();supply=in.readDouble();
                 p.volume=in.readLong();p.version=in.readLong();
             }else{
                 double a=in.readDouble(),b=in.readDouble();
                 for(int i=0;i<4;i++)in.readDouble();
                 if(v>=4){
-                    double credit=in.readDouble();
-                    if(v==5)p.credit=credit;
+                    double oldCredit=in.readDouble();
+                    if(v==5)credit=oldCredit;
                 }
                 p.volume=in.readLong();in.readLong();in.readInt();
                 p.version=v==3?m.revision:in.readLong();
@@ -368,11 +372,11 @@ public final class Market {
                 if(!range(price,p.good.min*.999999,p.good.max*1.000001))throw new IOException("Invalid legacy price");
                 if(!p.good.sell())p.price=Math.clamp(price,p.good.min,p.good.max);
             }
-            if(p.volume<0||p.version<0||p.version>m.revision||!range(p.credit,0,MAX_STOCK)||
-                !range(p.supply,0,p.volume)||(p.good.sell()?p.price!=0:
-                    p.credit!=0||p.supply!=0||!range(p.price,p.good.min,p.good.max)))
+            if(p.volume<0||p.version<0||p.version>m.revision||!range(credit,0,MAX_STOCK)||
+                !range(supply,0,p.volume)||(p.good.sell()?p.price!=0:
+                    credit!=0||supply!=0||!range(p.price,p.good.min,p.good.max)))
                 throw new IOException("Invalid pool");
-            if(p.good.sell())m.ledger.migrate(p.good.id,p.credit);
+            if(p.good.sell())m.ledger.migrate(p.good.id,credit);
         }
         return m;
     }

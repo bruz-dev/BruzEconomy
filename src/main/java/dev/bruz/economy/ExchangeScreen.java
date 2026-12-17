@@ -209,12 +209,12 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
             busy()?"...":!b.message().isEmpty()?b.message():!ready?"":b.accepted()==0?
             (r.remaining()==0?(r.sell()?"Demand unavailable":"Settlement unavailable"):"Try more units"):!can?(r.sell()?"Not enough items":"Insufficient funds"):
             b.accepted()<quantity?"Partial fill":"";
-        if(note.isEmpty()&&r.sell())note=r.reserve()==0?"Zero reserve • may pay 0":"Final price can fall • no returns";
+        if(r.sell()&&can)note=r.reserve()==0?"Zero reserve • may pay 0":"Final price can fall • no returns";
         center(g,fit(note,180),104,97,GOLD);
         if(ready&&b.accepted()>0){
             if(r.sell()){
                 long personal=dev.bruz.economy.core.Clearing.payout(r.reserve(),r.mine()+quantity,r.supply()+quantity);
-                center(g,fit("Est. +"+spurs(b.total())+" • total "+spurs(personal),184),104,112,CREAM);
+                center(g,fit("Est. "+spurs(b.total())+" • total "+spurs(personal),184),104,112,CREAM);
                 if(over(x,y,10,108,188,17))tip("New units ~"+spurs(b.total()),"Window total ~"+spurs(personal),
                     "Supply can lower the price. Further funding can raise it.","Submissions are irreversible.");
             }else center(g,b.accepted()+" of "+quantity+"  ·  "+b.total()+" spurs total",104,114,CREAM);

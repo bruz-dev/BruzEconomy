@@ -42,10 +42,22 @@ public final class MarketStore {
         return open(root,exists,tags,prior,null);
     }
     public Properties settings()throws IOException{
-        Properties copy=new Properties();
-        try(var reader=Files.newBufferedReader(root.resolve("economy.properties"))){copy.load(reader);}
+        Properties copy=readProperties(root.resolve("economy.properties"));
         defaults(copy);
         return copy;
+    }
+    private static Properties readProperties(Path path)throws IOException{
+        // Properties.load normally accepts a second definition silently.
+        Properties checked=new Properties(){
+            @Override public synchronized Object put(Object key,Object value){
+                if(containsKey(key))throw new IllegalArgumentException("Duplicate setting "+key);
+                return super.put(key,value);
+            }
+        };
+        try(var reader=Files.newBufferedReader(path)){checked.load(reader);}
+        Properties result=new Properties();
+        result.putAll(checked);
+        return result;
     }
     private static void defaults(Properties p){
         p.putIfAbsent("trends","false");
@@ -65,7 +77,7 @@ public final class MarketStore {
                                     MarketStore prior,Properties replacement)throws IOException{
         Files.createDirectories(root);Path cfg=root.resolve("economy.properties");
         if(!Files.exists(cfg))atomic(cfg,out->out.write(defaultConfig().getBytes(StandardCharsets.UTF_8)));
-        Properties p=new Properties();try(var reader=Files.newBufferedReader(cfg)){p.load(reader);}
+        Properties p=readProperties(cfg);
         if(replacement!=null)p=(Properties)replacement.clone();
         boolean legacy=p.containsKey("moneyPerParticipant")&&!p.containsKey("ammFee");
         defaults(p);
@@ -106,8 +118,6 @@ public final class MarketStore {
                 upgraded=true;
             }
             if(schema<6){
-                if(Files.exists(root.resolve("pending.log"))&&Files.size(root.resolve("pending.log"))>0)
-                    throw new IOException("Resolve pending journal with previous release before upgrading");
                 Path backup=root.resolve("pre-discovery.bin");
                 if(!Files.exists(backup))atomic(backup,out->Files.copy(s,out));
                 upgraded=true;
@@ -124,7 +134,9 @@ public final class MarketStore {
             }
         }
         else {if(Files.exists(root.resolve("pending.log")))throw new IOException("journal exists without market state");m=new Market(policy,goods,baseline,new SecureRandom().nextLong());m.configure(draft);}
-        for(var g:m.goods())if(!exists.test(g.id()))throw new IOException("Missing active item "+g.id());
+        Set<String> resolved=new HashSet<>();
+        for(var g:goods)resolved.add(g.id());
+        for(var g:m.goods())if(!resolved.contains(g.id())&&!exists.test(g.id()))throw new IOException("Missing active item "+g.id());
         MarketStore store=new MarketStore(root,c,m,draft);
         if(legacy){
             if(store.quarantined())throw new IOException("Resolve pending journal with previous release before upgrading");
@@ -243,7 +255,7 @@ public final class MarketStore {
     @FunctionalInterface private interface Writer{void write(DataOutputStream out)throws IOException;}
     private static void atomic(Path target,Writer writer)throws IOException{
         Path tmp=Files.createTempFile(target.getParent(),target.getFileName().toString(),".tmp");
-        try{try(var ch=FileChannel.open(tmp,StandardOpenOption.WRITE);var out=new DataOutputStream(java.nio.channels.Channels.newOutputStream(ch))){writer.write(out);out.flush();ch.force(true);}Files.move(tmp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);forceDirectory(target.getParent());}finally{Files.deleteIfExists(tmp);}
+        try{try(var ch=FileChannel.open(tmp,StandardOpenOption.WRITE);var out=new DataOutputStream(new BufferedOutputStream(java.nio.channels.Channels.newOutputStream(ch)))){writer.write(out);out.flush();ch.force(true);}Files.move(tmp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);forceDirectory(target.getParent());}finally{Files.deleteIfExists(tmp);}
     }
     private static void forceDirectory(Path path)throws IOException{
         // Windows does not expose directory fsync via FileChannel; atomic rename remains required.
