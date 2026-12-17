@@ -12,10 +12,9 @@ For an existing currency supply, keep the vendor closed until the baseline is re
 
 Run `/bruzeconomy admin` as a player with permission level 2. Use the mouse wheel to page through listings. Escape or right-click returns to the previous page. Changes are world-wide. A successful market edit closes open trading sessions and invalidates other operators’ snapshots.
 
-- **Sell** and **Buy** follow the player’s perspective. Use **+** to search registered items by display name or ID. Sell also accepts procurement tags. Give each resource a sector. Prices adjust automatically. For exclusive goods, set a starting price, bounds and depth. **More** contains the sector, restock interval and territory footprint. Saving commits both pages. Removed resources retain dormant reserves. Change direction by removing and adding the item.
-- **Ref. rate** changes an exclusive price within its bounds. Changing **Start** resets that price.
+- **Sell** and **Buy** follow the player’s perspective. Use **+** to search registered items by display name or ID. Sell also accepts procurement tags. Give each resource a sector. Prices adjust automatically. For exclusive goods, enter the fixed price in whole Spurs per unit (1–1,000,000). Existing listings update immediately and persist across restarts; new listings activate at clearing. Removed resources retain dormant reserves. Change direction by removing and adding the item.
 - **Recipes** shows disabled rules. Use **+** to search loaded recipes, switch between recipe ID and output, or enter an exact ID. Select a blocked rule and confirm to restore it. An overlapping rule can still block the recipe. Output matching uses the declared result. Use ID for dynamic outputs. The vendor remains Creative-only.
-- **Policy** controls trading, activity funding, the clearing clock, budgets, trends and shop response. The last page corrects estimated currency stock without altering accounts. Use only after auditing the actual supply.
+- **Policy** controls trading, activity funding, the clearing clock, budgets and trends. The last page corrects estimated currency stock without altering accounts. Use only after auditing the actual supply.
 
 Recipe edits reload server data, which can briefly interrupt gameplay. Rules persist in `<world>/bruzeconomy/recipes.txt` and are reapplied on startup and data reload. This covers recipes in the Minecraft recipe manager. Independent custom workstations, loot and scripted rewards may have other sources. On upgrade remove the old `kubejs/server_scripts/bruzeconomy_progression.js` if installed. BruzEconomy no longer needs KubeJS.
 
@@ -50,10 +49,10 @@ Use the desk or edit economy.properties while the server runs, then run `/bruzec
 ```properties
 good.minecraft\:iron_ingot=VENDOR_BUYS,metals
 tag.c\:ingots/copper=VENDOR_BUYS,metals
-good.bruzeconomy\:market_display=VENDOR_SELLS,information,48,16,160,14400,256,0
+good.bruzeconomy\:market_display=VENDOR_SELLS,information,48,0
 ```
 
-The vendor buys resources and sells exclusives. Exclusive rows give sector, initial price, minimum, maximum, active player-minutes per replenished unit, exponential depth and territory footprint. Territory footprint has no effect on price. Check alternate crafting, loot and modded workstations before treating a good as exclusive.
+The vendor buys resources and sells exclusives. Exclusive rows give sector, starting fixed price and optional territory footprint. Edit an existing listing in the desk to change its saved price; changing the configured starting price also resets it at the next clearing. Old eight-field rows remain readable: their price bounds, depth and replenishment interval no longer influence prices. Existing saved shop prices are retained, rounded up to whole Spurs. Territory footprint has no effect on price. Check alternate crafting, loot and modded workstations before treating a good as exclusive.
 
 ## Market controls
 
@@ -79,7 +78,7 @@ trend.minecraft\:iron_ingot=false,50
 - Resources have relative admin weights (default 1). A weight of 0 stops new allocation but retains accrued reserves. All-zero resource groups leave their budget unused. An item weight of 3 has three times the baseline demand of an item with weight 1 in the same group.
 - Global trends default off. Node settings are enabled, log-volatility percent (default true,50). The effective weight is admin weight times exp(volatility/100 × trend signal); weights normalize within each group and across groups to conserve their assigned budget. No deviation limits, price caps or price feedback apply. The seven curve weights span 1h, 6h, 1d, 3d, 7d, 30d and 90d. Drag points vertically on the log-time graph. Disabled nodes retain their stochastic state.
 - Old three-field trend rows remain readable: enabled,volatility,maximum. Nonzero maximum values are ignored; zero maximum remains disabled. Existing volatility numbers now describe log-weight volatility instead of percentage points. Editing a node writes the new format. Schema 7 upgrades retain all balances, outstanding submissions and pending settings; pre-weighted-budget.bin preserves the previous snapshot.
-- Exclusive purchases consume bank currency and raise the shop price along a capped exponential curve. memoryMinutes and sinkResponse regulate shop replenishment. Legacy populationMinutes, reserveHours and stockHours have no economic effect.
+- Exclusive purchases consume bank currency at the fixed unit price. No price movement or inventory replenishment is applied. Legacy memoryMinutes, sinkResponse, populationMinutes, reserveHours and stockHours have no economic effect.
 
 ### Clearing and claims
 

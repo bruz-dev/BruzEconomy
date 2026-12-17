@@ -188,6 +188,11 @@ public final class MarketStore {
     private static Market.Good parseGood(String id,String value,boolean legacy)throws IOException{
         String[] x=value.split(",",-1);
         if(!legacy&&x.length==2&&x[0].equals("VENDOR_BUYS"))return Market.resource(id,x[1]);
+        if(!legacy&&(x.length==3||x.length==4)&&x[0].equals("VENDOR_SELLS")){
+            int price=Integer.parseInt(x[2]);
+            int chunks=x.length==4?Integer.parseInt(x[3]):0;
+            return new Market.Good(id,Market.Direction.VENDOR_SELLS,x[1],price,price,price,60,256,chunks);
+        }
         if(x.length!=(legacy?9:8))throw new IOException("bad catalogue row "+id);
         var direction=Market.Direction.valueOf(x[0]);
         double multiplier=legacy?(id.equals("bruzfactions:large_claimblock")?.24:.16):1;
@@ -212,9 +217,9 @@ public final class MarketStore {
             # dailyCap is global spurs per 24 active player-hours.
             # VENDOR_BUYS,sector (proportional clearing); optional weight.<id>=1
             # group.<name>=percentage; trend.<node>=enabled,logVolatilityPercent
-            # VENDOR_SELLS,sector,initial,min,max,minutesPerUnit,depth,chunkEquivalent
+            # VENDOR_SELLS,sector,price[,chunkEquivalent]; old 8-field rows remain readable
             """);
-        for(var g:Market.defaults())b.append("good.").append(g.id().replace(":","\\:")).append('=').append(g.sell()?"VENDOR_BUYS,"+g.sector():row(g)).append('\n');
+        for(var g:Market.defaults())b.append("good.").append(g.id().replace(":","\\:")).append('=').append(g.sell()?"VENDOR_BUYS,"+g.sector():"VENDOR_SELLS,"+g.sector()+","+(long)Math.ceil(g.base())+","+g.chunkEquivalent()).append('\n');
         return b.toString();
     }
     public boolean quarantined(){return quarantined;}

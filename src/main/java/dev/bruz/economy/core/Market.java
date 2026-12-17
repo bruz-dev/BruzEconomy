@@ -3,7 +3,7 @@ package dev.bruz.economy.core;
 import java.io.*;
 import java.util.*;
 
-/** Windowed procurement and independent exclusive-shop pricing. */
+/** Windowed procurement and administrator-set exclusive-shop pricing. */
 public final class Market {
     public static final long UNIT=1_000_000L;
     public static final int MAX_ORDER=4096;
@@ -62,20 +62,11 @@ public final class Market {
         resource("create:sturdy_sheet","components"),
         resource("create:andesite_alloy","construction"),
         resource("minecraft:quartz","specialist"));}
-    // Only exclusive shop goods have independent price state. Procurement prices
-    // are derived solely from the clearing ledger; no stored market price exists.
+    // Keep saved shop prices. Only an operator may change them.
     private static final class Shop {
-        final Good good;
         double price;
-        Shop(Good g){good=g;price=g.base;}
-        // Exclusive purchases travel up a capped exponential curve.
-        double cost(int n){
-            double distance=Math.min(n,good.depth*Math.log(good.max/price));
-            return price*good.depth*Math.expm1(distance/good.depth)+(n-distance)*good.max;
-        }
-        void move(double units){
-            price=Math.clamp(price*Math.exp(Math.min(50,units/good.depth)),good.min,good.max);
-        }
+        Shop(Good g){price=Math.ceil(g.base);}
+        double cost(int n){return price*n;}
     }
     private static final class Pool {
         final Good good;
@@ -86,7 +77,7 @@ public final class Market {
         double price(){return shop==null?0:shop.price;}
         void restorePrice(double price)throws IOException{
             if(shop==null)Clearing.require(price==0);
-            else shop.price=price;
+            else {Clearing.require(range(price,1,1_000_000));shop.price=Math.ceil(price);}
         }
     }
     private final TreeMap<String,Pool> pools=new TreeMap<>();
@@ -151,17 +142,8 @@ public final class Market {
         double decay=Math.exp(-.25/policy.memoryMinutes);
         recentIssued*=decay;
         recentBurned*=decay;
-        // When spurs accumulate, slow the fall in exclusive prices. When
-        // spending outruns issuance, accelerate it. No change to actual funds.
-        double imbalance=(recentIssued-recentBurned)/(1+recentIssued+recentBurned);
-        for(Pool p:pools.values()){
-            if(!p.good.sell()){
-                double before=p.shop.price;
-                p.shop.move(-seconds/60d*(1-policy.sinkResponse*imbalance)/p.good.intervalMinutes);
-                if(p.shop.price==before)continue;
-            }
-            p.version=nextRevision();
-        }
+        // Only procurement quotes change with funding.
+        for(Pool p:pools.values())if(p.good.sell())p.version=nextRevision();
         if(boundary&&pending!=null)activate();
     }
     public void tickMinute(double active){
@@ -208,19 +190,18 @@ public final class Market {
         if(q.total>money())throw new IllegalStateException("Estimated money stock too low");
         burned=Math.addExact(burned,q.total);
         recentBurned+=q.total;
-        p.shop.move(q.accepted);
         p.volume=volume;p.version=nextRevision();
     }
     public List<View> views(){
         return pools.values().stream().map(p->new View(p.good.id,p.good.direction,p.good.sector,referencePrice(p.good.id),
-            quote(p.good.id,MAX_ORDER).accepted,p.volume,p.good.sell()?ledger.total(p.good.id):p.good.depth,
-            p.good.sell()?ledger.reserve(p.good.id)/(double)UNIT:p.good.depth*p.shop.price,
+            quote(p.good.id,MAX_ORDER).accepted,p.volume,p.good.sell()?ledger.total(p.good.id):0,
+            p.good.sell()?ledger.reserve(p.good.id)/(double)UNIT:0,
             p.good.sell()?weight(p)*budget.daily/24d/UNIT:0)).toList();
     }
     public void setPrice(String id,double price){
         Pool pool=pools.get(id);
-        if(pool==null||pool.good.sell()||!range(price,pool.good.min,pool.good.max))
-            throw new IllegalArgumentException("Only exclusive prices can be set within bounds");
+        if(pool==null||pool.good.sell()||!range(price,1,1_000_000)||price!=Math.rint(price))
+            throw new IllegalArgumentException("Set a whole-Spur exclusive price from 1 to 1000000");
         pool.shop.price=price;
         pool.version=nextRevision();
     }
@@ -250,7 +231,7 @@ public final class Market {
             Pool p=new Pool(g),old=previous.get(g.id);
             if(old!=null){
                 p.volume=old.volume;
-                if(!g.sell()&&g.base==old.good.base)p.shop.price=Math.clamp(old.shop.price,g.min,g.max);
+                if(!g.sell()&&g.base==old.good.base)p.shop.price=old.shop.price;
             }
             p.version=nextRevision();
             pools.put(g.id,p);
@@ -312,7 +293,7 @@ public final class Market {
         for(Pool p:m.pools.values()){
             p.restorePrice(in.readDouble());p.volume=Clearing.amount(in);p.version=Clearing.amount(in);
             if(p.good.sell())resources.add(p.good.id);
-            Clearing.require(p.version<=m.revision&&(p.good.sell()?p.price()==0:range(p.price(),p.good.min,p.good.max)));
+            Clearing.require(p.version<=m.revision&&(p.good.sell()?p.price()==0:range(p.price(),1,1_000_000)));
         }
         m.ledger.read(in,resources,active.budget.interval);
         m.configure(active.budget);
@@ -382,7 +363,7 @@ public final class Market {
                 p.version=v==3?m.revision:in.readLong();
                 double price=v==3?b/a/a:b;
                 if(!range(price,p.good.min*.999999,p.good.max*1.000001))throw new IOException("Invalid legacy price");
-                if(!p.good.sell())p.shop.price=Math.clamp(price,p.good.min,p.good.max);
+                if(!p.good.sell())p.shop.price=Math.ceil(Math.clamp(price,p.good.min,p.good.max));
             }
             if(p.volume<0||p.version<0||p.version>m.revision||!range(credit,0,MAX_STOCK)||
                 !range(supply,0,p.volume)||(p.good.sell()?p.price()!=0:

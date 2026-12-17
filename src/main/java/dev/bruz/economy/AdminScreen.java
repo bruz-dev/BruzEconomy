@@ -17,15 +17,10 @@ final class AdminScreen extends Screen {
     private static final ResourceLocation ART=ResourceLocation.fromNamespaceAndPath("bruzeconomy","textures/gui/exchange.png");
     private static final int GOLD=0xfff7cf80,CREAM=0xffffedd0,MUTED=0xffc29b83,INK=0xff43231b;
     private static final String[] TABS={"Sell","Buy","Recipes","Policy"};
-    private static final int[][] PAGES={{2,3,4,6},{1,5,7,0}};
-    private static final String[] FIELDS={"","Sector","Start","Floor","Ceiling","Minutes","Depth","Chunks"};
-    private static final String[] HELP={"","Shared procurement budget category","Opening spurs per unit. Changing resets the pool",
-        "Minimum purchase price","Highest reference price","Minutes per unit per active player","Starting price depth • 32 to 1,000,000","Territory size • 0 to 25"};
     private static final String[] LABELS={"Trading","Spurs / hour","Clear seconds","Trends",
-        "Shop memory","Sink response","Trend curve","Stock estimate"};
+        "Trend curve","Stock estimate"};
     private static final String[] HINTS={"Allow players to trade","Per active player-hour • up to 6 decimals","15 to 3600 • multiples of 15",
-        "Enable or freeze all trends","Shop flow memory • 5 to 1440 minutes","Restock sensitivity • 0 to 0.75",
-        "Edit horizon weights","Ledger correction only. No bank transfer"};
+        "Enable or freeze all trends","Edit horizon weights","Ledger correction only. No bank transfer"};
     private enum Mode { LIST, PICK, POOL, FIELD, RULE, REMOVE, CUSTOM, BUDGET, NODE, CURVE }
     private double[] weights;
     private int drag=-1;
@@ -38,7 +33,7 @@ final class AdminScreen extends Screen {
     private List<Entry> entries=List.of(),filtered=List.of();
     private Admin.Panel panel;
     private Mode mode=Mode.LIST;
-    private int left,top,tab,page,part,mx,my;
+    private int left,top,tab,page,mx,my;
     private boolean busy,outputs;
     private String key="",query="",notice="",value="",previous="";
     private String[] draft;
@@ -87,10 +82,8 @@ final class AdminScreen extends Screen {
             entries=buildEntries();filter();
             input(26,138,86,128,"Search",query,s->{query=s;page=0;filter();});
         }else if(mode==Mode.POOL){
-            for(int i=0;i<4;i++){
-                int index=tab==0?(i==0?1:0):PAGES[part][i];
-                if(index>0)input(20+92*(i%2),65+40*(i/2),75,index==1?32:22,FIELDS[index],draft[index],s->draft[index]=s.strip());
-            }
+            if(tab==0)input(20,65,75,32,"Sector",draft[1],s->draft[1]=s.strip());
+            else input(24,65,160,7,"Fixed price",draft[2],s->draft[2]=s.strip());
         }else if((mode==Mode.FIELD&&!toggle())||mode==Mode.CUSTOM)
             input(24,82,160,mode==Mode.CUSTOM?150:28,mode==Mode.CUSTOM?"namespace:path":"Value",value,s->value=s.strip());
     }
@@ -146,9 +139,14 @@ final class AdminScreen extends Screen {
         key=k;notice="";
         if(tab==2)mode=Mode.RULE;
         else{
-            draft=panel.values().getOrDefault(k,tab==0?"VENDOR_BUYS,general":"VENDOR_SELLS,general,16,1,80,144,256,0").split(",",-1);
+            draft=panel.values().getOrDefault(k,tab==0?"VENDOR_BUYS,general":"VENDOR_SELLS,general,16,0").split(",",-1);
             if(tab==0)draft=Arrays.copyOf(draft,2);
-            part=0;mode=Mode.POOL;
+            else{
+                String live=panel.values().getOrDefault("rate."+k.substring(k.indexOf('.')+1),draft[2]);
+                String chunks=draft.length>=8?draft[7]:draft.length==4?draft[3]:"0";
+                draft=new String[]{"VENDOR_SELLS",draft[1],Long.toString((long)Math.ceil(Double.parseDouble(live))),chunks};
+            }
+            mode=Mode.POOL;
         }
         layout();
     }
@@ -329,7 +327,7 @@ final class AdminScreen extends Screen {
     private void detail(GuiGraphics g){
         button(g,10,27,20,"<",false,this::back);
         String title=mode==Mode.CUSTOM?(tab==0?"Procurement tag":tab==2&&!outputs?"Recipe ID":"Item ID"):
-            mode==Mode.FIELD?(key.equals("stock")?"Stock estimate":key.startsWith("rate.")?"Reference price":LABELS[Admin.POLICY.indexOf(key)]):
+            mode==Mode.FIELD?(key.equals("stock")?"Stock estimate":key.startsWith("rate.")?"Fixed price":LABELS[Admin.POLICY.indexOf(key)]):
             key.substring(key.indexOf('.')+1);
         int labelX=34;
         if((mode==Mode.POOL||mode==Mode.REMOVE||mode==Mode.RULE)&&!key.isEmpty()){
@@ -343,26 +341,23 @@ final class AdminScreen extends Screen {
         draw(g,fit(title,197-labelX),labelX,31,CREAM);
         if(hot(32,27,165,16))hint(mode==Mode.POOL?key.substring(key.indexOf('.')+1):title);
         if(mode==Mode.POOL){
-            for(int i=0;i<4;i++){
-                if(tab==0&&i>0)break;
-                int n=tab==0?1:PAGES[part][i];
-                int x=16+92*(i%2),y=50+40*(i/2);
-                if(n==0){
-                    if(panel.values().containsKey(key))button(g,x,101,84,"Remove",false,()->{mode=Mode.REMOVE;layout();});
-                    continue;
-                }
-                draw(g,FIELDS[n],x+2,y,GOLD);
-                inset(g,x,y+11,84);
-                if(hot(x,y,84,11))hint(HELP[n]);
-            }
             if(tab==0){
+                draw(g,"Sector",18,50,GOLD);
+                inset(g,16,61,84);
+                if(hot(16,50,84,11))hint("Shared procurement budget category");
                 draw(g,"Automatic pricing",16,89,MUTED);
-                if(panel.values().containsKey(key))button(g,11,134,60,"Remove",false,()->{mode=Mode.REMOVE;layout();});
-            }else button(g,11,134,57,part==0?"More":"Prices",false,()->{part=1-part;layout();});
+            }else{
+                draw(g,"Fixed price (Spurs per unit)",18,50,GOLD);
+                inset(g,19,61,170);
+                center(g,"Only operators can change this price",104,90,MUTED);
+                if(hot(16,50,176,11))hint("Whole Spurs from 1 to 1,000,000");
+            }
+            if(panel.values().containsKey(key))button(g,11,134,60,"Remove",false,()->{mode=Mode.REMOVE;layout();});
             String rate="rate."+key.substring(key.indexOf('.')+1);
-            if(key.startsWith("good.")&&panel.values().containsKey(rate))
-                button(g,70,134,60,"Ref. rate",false,()->field(rate));
-            button(g,133,134,64,"Save",true,()->send(key,String.join(",",draft)));
+            button(g,133,134,64,"Save",true,()->{
+                if(tab==1&&panel.values().containsKey(rate))send(rate,draft[2]);
+                else send(key,String.join(",",draft));
+            });
         }else if(mode==Mode.FIELD||mode==Mode.CUSTOM){
             boolean custom=mode==Mode.CUSTOM;
             String help=custom?"namespace:path":key.startsWith("rate.")?"Spurs per unit":HINTS[key.equals("stock")?Admin.POLICY.size():Admin.POLICY.indexOf(key)];

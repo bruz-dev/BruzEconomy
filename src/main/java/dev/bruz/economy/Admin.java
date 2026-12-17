@@ -14,7 +14,7 @@ import java.util.*;
 
 final class Admin {
     static final List<String> POLICY=List.of("experimentalTrading","hourlyRate","clearingSeconds","trends",
-        "memoryMinutes","sinkResponse","curve");
+        "curve");
     private record Session(UUID token,Properties settings,long stock){}
     private static final Map<UUID,Session> sessions=new HashMap<>();
     static void invalidate(){sessions.clear();}

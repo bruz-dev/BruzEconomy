@@ -13,7 +13,7 @@ _Studio render of the shipped meshes and textures. Lighting differs in Minecraft
 3. In Creative, find the vendor and Market Broker in Functional Blocks. Place the vendor wherever players can interact. Break it in Creative to remove it. Test spawn and faction permissions as a guest.
 4. Open either terminal. **Sell** lists goods the exchange accepts. **Buy** lists goods it supplies. Search by name or ID and sort by name or price. Hover over an item to see reserves, competition, your supply and previous results.
 5. At the vendor, choose a quantity. **Submit** permanently hands over the goods. The estimate can fall as other players submit, or rise with new funding. At clearing, each supplier receives their fraction of the total units delivered times that item's reserve. A sole supplier can capture the entire accumulated reserve.
-6. Hover over **Withdraw** to see your claim. Click to move whole Spurs to your personal Numismatics account. Fractions carry over. Purchases debit the bank. Keep all six starter denominations at zero.
+6. Hover over **Withdraw** to see your claim. Click to move whole Spurs to your personal Numismatics account. Fractions carry over. Purchases debit the bank at fixed, operator-set prices. Keep all six starter denominations at zero.
 
 The exchange earns 10 Spurs per active player-hour by default. It clears every 1,200 server ticks. Each group splits its budget by resource weights (equal by default) multiplied by optional demand trends. Resource prices are derived from accumulated budget divided by delivered units, without floors or ceilings. Unsupplied reserves never expire. The broker remains read-only. See [market controls](docs/ADMIN.md#market-controls) and [interval simulations](docs/SIMULATION.md).
 
@@ -21,7 +21,7 @@ The exchange earns 10 Spurs per active player-hour by default. It clears every 1
 
 ## Operators
 
-Run `/bruzeconomy admin` (permission level 2) to manage the catalogue, exclusive prices, disabled recipes and global policy. Changes persist per world. Recipe changes trigger a server data reload. See the [desk guide](docs/ADMIN.md#exchange-desk).
+Run `/bruzeconomy admin` (permission level 2) to manage the catalogue, fixed exclusive prices, disabled recipes and global policy. Changes persist per world. Recipe changes trigger a server data reload. See the [desk guide](docs/ADMIN.md#exchange-desk).
 
 ## Develop
 

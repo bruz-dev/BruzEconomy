@@ -168,6 +168,22 @@ public final class CoreTest {
         var q=m.quote(exclusive.id(),4096);
         check(q.total()==8192);m.commit(q,false);reject(m,q);
         check(m.burned()==8192&&m.money()==1808);
+        // Fixed prices survive purchases, activity, restart and old bounds.
+        var fixed=new Market.Good("test:fixed",Market.Direction.VENDOR_SELLS,"shop",10,1,20,1,32,0);
+        var shop=new Market(policy,List.of(c,fixed),10000,9);
+        var order=shop.quote(fixed.id(),3);
+        check(order.total()==30);shop.commit(order,false);
+        check(shop.referencePrice(fixed.id())==10&&shop.quote(fixed.id(),3).total()==30);
+        shop.tickMinute(100);
+        check(shop.referencePrice(fixed.id())==10);
+        var stale=shop.quote(fixed.id(),1);
+        shop.setPrice(fixed.id(),55);
+        reject(shop,stale);
+        check(shop.quote(fixed.id(),3).total()==165);
+        shop=restore(shop,policy,List.of(c,fixed));
+        check(shop.referencePrice(fixed.id())==55);
+        shop.tickMinute(100);
+        check(shop.quote(fixed.id(),3).total()==165);
         var bytes=new ByteArrayOutputStream();
         try(var out=new DataOutputStream(bytes)){
             out.writeInt(4);out.writeUTF(policy.toString());
