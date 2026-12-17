@@ -1,50 +1,64 @@
 package dev.bruz.economy.core;
-
 import java.util.*;
+import java.nio.file.*;
 
-/** Paired experiments using the same arrival stream in each run. */
+/** Same 24 hours of online time, production and deposits at every cadence. */
 public final class Simulation {
-    static void run(int seed,boolean scarceSinks,boolean feedback){
-        var goods=Market.defaults();
-        var resources=goods.stream().filter(Market.Good::sell).toList();
-        var m=new Market(feedback?Market.DEFAULT:new Market.Policy(240,120,12,15,.35,0),goods,500,seed);
-        var rng=new Random(seed);
-        long wallet=500,trades=0,seconds=0;
-        for(int window=0;window<90*5760;window++){
-            int day=window/5760;
-            int active=window%5760<1920?0:day<30?5:day<60?18:3;
-            m.tickQuarter(active*15);
-            seconds+=active*15;
-            if(active==0||window%40!=0)continue;
-            for(int i=0;i<active;i++){
-                var good=resources.get(rng.nextInt(resources.size()));
-                int count=day>=45?4096:64;
-                var sale=m.quote(good.id(),count);
-                if(sale.total()>0){
-                    m.commit(sale,false);
-                    wallet+=sale.total();
-                    trades++;
+    public static void main(String[] args)throws Exception{
+        System.out.println("seconds utilization solo priceSD meanWait dustMicro pairs clears snapshotUs income/units");
+        for(int seconds:new int[]{15,60,300,900,3600})run(seconds);
+    }
+    static void run(int seconds)throws Exception{
+        Path root=Files.createTempDirectory("clearing");
+        try{
+            Files.writeString(root.resolve("economy.properties"),"""
+                experimentalTrading=true
+                baseline=0
+                dailyCap=240
+                good.test\\:ore=VENDOR_BUYS,industrial
+                good.test\\:rare=VENDOR_BUYS,thin
+                clearingSeconds="""+seconds+"\n");
+            var store=MarketStore.open(root,x->true);
+            var m=store.market;
+            UUID[] players={new UUID(0,1),new UUID(0,2),new UUID(0,3),new UUID(0,4)};
+            int[] volumes=new int[4];
+            long wait=0,dust=0,saveTime=0;
+            int samples=0,solo=0,sales=0,pairs=0,clears=0;
+            double sum=0,squares=0;
+            int width=seconds/15;
+            for(int i=0;i<5760;i++){
+                // Continuous factory, intermittent rival, hourly hoard and thin market.
+                int[] lots={64,i%7==0?32:0,i%240==239?1024:0,i%121==0?1:0};
+                for(int j=0;j<4;j++)if(lots[j]>0){
+                    String id=j==3?"test:rare":"test:ore";
+                    m.submit(players[j],m.quote(id,lots[j]));
+                    volumes[j]+=lots[j];
+                    wait+=(width-i%width)*15;sales++;
                 }
-                double interest=rng.nextDouble();
-                int willingness=10+rng.nextInt(31);
-                if(interest<(scarceSinks?.005:.1)){
-                    var buy=m.quote("bruzfactions:claimblock",1);
-                    if(buy.total()<=Math.min(wallet,willingness)){
-                        m.commit(buy,false);
-                        wallet-=buy.total();
-                    }
+                m.tickQuarter(i%480<60?0:90);
+                CoreTest.conservation(m);
+                if((i+1)%width!=0)continue;
+                clears++;
+                for(String id:List.of("test:ore","test:rare")){
+                    int participants=0;
+                    for(UUID player:players)if(m.ledger.last(id,player).window()==m.ledger.window()-1)participants++;
+                    if(participants==0)continue;
+                    pairs+=participants;
+                    if(participants==1)solo++;
+                    samples++;
+                    dust+=m.ledger.reserve(id);
+                    double price=m.ledger.price(id);
+                    sum+=price;squares+=price*price;
+                }
+                if(clears<=20){
+                    long start=System.nanoTime();store.save();saveTime+=System.nanoTime()-start;
                 }
             }
-            if(wallet!=m.money()||wallet<0||m.budget()<0||
-                m.issued()+m.budget()>seconds*10/3600.0+1e-6)throw new AssertionError("conservation");
-        }
-        System.out.printf(Locale.ROOT,"%d,%s,%s,%d,%d,%d,%d,%d,%d%n",seed,feedback?"on":"off",scarceSinks?"weak":"regular",
-            trades,seconds*10/3600,m.issued(),m.burned(),wallet,m.budget());
-    }
-    public static void main(String[] args){
-        System.out.println("seed,feedback,sink_interest,sales,authority,issued,burned,stock,reserve");
-        for(int seed:new int[]{7,42,113,9001,2026})for(boolean enabled:new boolean[]{false,true}){
-            run(seed,false,enabled);run(seed,true,enabled);
-        }
+            System.out.printf(Locale.ROOT,"%d %.5f %.4f %.6f %.1f %d %d %d %.1f",seconds,
+                (double)m.ledger.issued()/m.ledger.allocated(),(double)solo/samples,Math.sqrt(squares/samples-Math.pow(sum/samples,2)),
+                (double)wait/sales,dust,pairs,clears,saveTime/20000d);
+            for(int j=0;j<4;j++)System.out.printf(Locale.ROOT," %.5f/%d",m.ledger.claim(players[j])/1e6,volumes[j]);
+            System.out.println();
+        }finally{try(var paths=Files.walk(root)){for(var file:paths.sorted(Comparator.reverseOrder()).toList())Files.delete(file);}}
     }
 }

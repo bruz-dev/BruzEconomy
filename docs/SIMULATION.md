@@ -1,21 +1,23 @@
-# Exchange stress test
+# Clearing cadence
 
-Run `bash scripts/core-test.sh simulate` with Java 21. The 20 runs pair five seeds with two levels of demand for exclusive goods and two settings for the circulation response. With a given seed, every variant sees the same attempted trades. The old simulation.csv covers a previous model.
+Run `bash scripts/core-test.sh simulate` on Java 21. The synthetic day repeats two hours with six active players except for the first 15 minutes of each cycle. Equal group budgets fund ore and a thin market. Every 15 seconds the factory supplies 64 ore, a rival supplies 32 every seventh step, and a hoarder submits 1,024 just before each hourly boundary. A fourth player supplies one rare item every 121 steps. Trends are disabled.
 
-## Results over 90 simulated days
+| Seconds | Allocated paid | Solo item windows | Mean wait (s) | Price SD | Dust retained (µSpurs) | Player-item credits | Clears | Snapshot µs |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 15 | 99.29% | 85.47% | 15 | 1.202 | 739 | 6655 | 5760 | 4514 |
+| 60 | 99.29% | 44.02% | 37.4 | 2.344 | 748 | 2335 | 1440 | 3404 |
+| 300 | 99.41% | 14.29% | 157.1 | 4.666 | 288 | 648 | 288 | 3539 |
+| 900 | 99.41% | 33.33% | 456.5 | 6.469 | 109 | 264 | 96 | 3572 |
+| 3600 | 100% | 50% | 1805 | 6.694 | 37 | 96 | 24 | 3177 |
 
-Each run starts with 500 spurs. Activity funds at most 124,800 new spurs. The ranges below come from the five seeds in Simulation.java.
+| Seconds | Factory (368640 units) | Rival (26336) | Hoarder (24576) | Rare (48) |
+| ---: | ---: | ---: | ---: | ---: |
+| 15 | 597.30 | 29.89 | 2.81 | 621 |
+| 60 | 581.14 | 39.39 | 9.46 | 621 |
+| 300 | 564.11 | 40.24 | 25.64 | 622.5 |
+| 900 | 554.53 | 39.60 | 35.87 | 622.5 |
+| 3600 | 553.54 | 39.55 | 36.90 | 630 |
 
-| Claim interest | Stock response | Spurs issued | Closing stock | Completed resource sales |
-| --- | --- | ---: | ---: | ---: |
-| Regular | Off or 72 hours | 96,247–96,755 | 64–1,681 | 71,087–71,263 |
-| Weak | Off | 96,247–96,755 | 94,709–95,131 | 71,087–71,263 |
-| Weak | 72 hours | 34,506–34,780 | 32,979–33,111 | 31,372–31,633 |
+Income is in Spurs. Solo rates and pooled price standard deviation use supplied item windows. Wait is per submission. Dust sums post-payment residuals, which remain available. Snapshot time averages the first 20 atomic saves on a development filesystem. The live server also snapshots every 15 seconds and journals external operations separately. Benchmark with actual world data before deployment.
 
-The response reduced closing stock by about 65% under weak demand. It also reduced payable trades by more than half. A server needs useful repeat purchases to keep production rewarding. A low stock target can suppress trade when a few wealthy players hold most of the money.
-
-## Assumptions
-
-The market runs every 15 simulated seconds. Each day has eight empty hours and 16 active hours. The three successive 30-day periods have 5, 18 and 3 active players. Every ten active minutes each player offers a random default resource, first 64 units and then 4,096 from day 46. The latter tests the engine limit independently of inventory space. Each player also has a 10% or 0.5% chance of attempting a small claim purchase, with willingness to pay uniformly distributed from 10 to 40 spurs.
-
-The test checks the shared wallet against the ledger and checks issuance plus reserves against accumulated authority. A single wallet, unlimited demand for claims, fixed arrival rates and no player-to-player trading simplify real faction behaviour. These runs cannot predict a live server's purchasing power.
+The sole rare supplier captures almost half the total allowance. Check empty and monopolised groups before widening the window. Five minutes pools the two ore producers more consistently on this trace. Longer windows also increase the share earned by the hourly hoarder. Start at one minute and compare your own participation and latency.

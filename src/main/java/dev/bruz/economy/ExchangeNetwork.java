@@ -16,40 +16,57 @@ final class ExchangeNetwork {
     }
 
     // The server accepts no location, stack, direction or price from a client.
-    record Order(int menu, UUID session, int sequence, String id, int quantity, boolean confirm, boolean inventoryPayout)
+    record Order(int menu, UUID session, int sequence, String id, int quantity, boolean confirm, boolean withdraw)
             implements CustomPacketPayload {
         static final Type<Order> TYPE=new Type<>(key("order"));
         static final StreamCodec<RegistryFriendlyByteBuf,Order> CODEC=StreamCodec.of(
             (b,o)->{
                 b.writeInt(o.menu); b.writeUUID(o.session); b.writeInt(o.sequence);
-                b.writeUtf(o.id,128); b.writeInt(o.quantity); b.writeBoolean(o.confirm); b.writeBoolean(o.inventoryPayout);
+                b.writeUtf(o.id,128); b.writeInt(o.quantity); b.writeBoolean(o.confirm); b.writeBoolean(o.withdraw);
             },
             b->new Order(b.readInt(),b.readUUID(),b.readInt(),b.readUtf(128),b.readInt(),b.readBoolean(),b.readBoolean()));
         public Type<Order> type(){return TYPE;}
     }
 
-    record Row(String id,ItemStack icon,boolean sell,double price,int remaining) {
-        static Row from(Market.View v){
-            return new Row(v.id(),Catalogue.stack(v.id()),v.direction()==Market.Direction.VENDOR_BUYS,v.marginal(),v.remaining());
+    record Row(String id,ItemStack icon,boolean sell,double price,int remaining,long reserve,long supply,
+               long mine,double last,long settled,long earnings) {
+        Row(String id,ItemStack icon,boolean sell,double price,int remaining){
+            this(id,icon,sell,price,remaining,0,0,0,-1,0,0);
+        }
+        static Row from(Market.View v,Market m,UUID player){
+            boolean sell=v.direction()==Market.Direction.VENDOR_BUYS;
+            String id=v.id();
+            if(!sell)return new Row(id,Catalogue.stack(id),false,v.marginal(),v.remaining());
+            var ledger=m.ledger;
+            var result=ledger.last(id,player);
+            return new Row(id,Catalogue.stack(id),true,v.marginal(),v.remaining(),ledger.reserve(id),
+                ledger.total(id),ledger.personal(id,player),ledger.price(id),result.quantity(),result.paid());
         }
         void write(RegistryFriendlyByteBuf b){
             b.writeUtf(id,128);ItemStack.STREAM_CODEC.encode(b,icon);b.writeBoolean(sell);
             b.writeDouble(price);b.writeInt(remaining);
+            b.writeLong(reserve);b.writeLong(supply);b.writeLong(mine);
+            b.writeDouble(last);b.writeLong(settled);b.writeLong(earnings);
         }
         static Row read(RegistryFriendlyByteBuf b){
-            return new Row(b.readUtf(128),ItemStack.STREAM_CODEC.decode(b),b.readBoolean(),b.readDouble(),b.readInt());
+            return new Row(b.readUtf(128),ItemStack.STREAM_CODEC.decode(b),b.readBoolean(),b.readDouble(),b.readInt(),
+                b.readLong(),b.readLong(),b.readLong(),b.readDouble(),b.readLong(),b.readLong());
         }
     }
 
     record Board(int menu, UUID session, int sequence, long timestamp, boolean frozen, int funds,
-                 String selected, int requested, int accepted, long total, boolean inventoryPayout, String message, List<Row> rows)
+                 String selected, int requested, int accepted, long total, long claim,int seconds, String message, List<Row> rows)
             implements CustomPacketPayload {
+        Board(int menu,UUID session,int sequence,long timestamp,boolean frozen,int funds,String selected,
+              int requested,int accepted,long total,boolean unused,String message,List<Row> rows){
+            this(menu,session,sequence,timestamp,frozen,funds,selected,requested,accepted,total,0,60,message,rows);
+        }
         static final Type<Board> TYPE=new Type<>(key("board"));
         static final StreamCodec<RegistryFriendlyByteBuf,Board> CODEC=StreamCodec.of(
             (b,o)->{
                 b.writeInt(o.menu); b.writeUUID(o.session); b.writeInt(o.sequence); b.writeLong(o.timestamp);
                 b.writeBoolean(o.frozen); b.writeInt(o.funds); b.writeUtf(o.selected,128);
-                b.writeInt(o.requested); b.writeInt(o.accepted); b.writeLong(o.total); b.writeBoolean(o.inventoryPayout);
+                b.writeInt(o.requested); b.writeInt(o.accepted); b.writeLong(o.total); b.writeLong(o.claim);b.writeInt(o.seconds);
                 b.writeUtf(o.message,256); b.writeVarInt(o.rows.size());
                 for(Row row:o.rows)row.write(b);
             },Board::read);
@@ -57,17 +74,17 @@ final class ExchangeNetwork {
             int id=b.readInt(); UUID session=b.readUUID(); int seq=b.readInt(); long timestamp=b.readLong();
             boolean frozen=b.readBoolean(); int funds=b.readInt(); String selected=b.readUtf(128);
             int requested=b.readInt(), accepted=b.readInt(); long total=b.readLong();
-            boolean inventoryPayout=b.readBoolean(); String msg=b.readUtf(256); int count=b.readVarInt();
+            long claim=b.readLong();int seconds=b.readInt(); String msg=b.readUtf(256); int count=b.readVarInt();
             if(count<0||count>512)throw new IllegalArgumentException("Invalid board");
             List<Row> rows=new ArrayList<>(count);
             for(int i=0;i<count;i++)rows.add(Row.read(b));
-            return new Board(id,session,seq,timestamp,frozen,funds,selected,requested,accepted,total,inventoryPayout,msg,List.copyOf(rows));
+            return new Board(id,session,seq,timestamp,frozen,funds,selected,requested,accepted,total,claim,seconds,msg,List.copyOf(rows));
         }
         public Type<Board> type(){return TYPE;}
     }
 
     static void register(RegisterPayloadHandlersEvent event) {
-        var registrar=event.registrar("6");
+        var registrar=event.registrar("7");
         Admin.register(registrar);
         registrar.playToServer(Order.TYPE,Order.CODEC,(order,ctx)->{
             if(ctx.player() instanceof ServerPlayer p && p.containerMenu instanceof TerminalMenu.Vendor menu)

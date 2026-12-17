@@ -26,7 +26,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     private String selected="";
     private int page,tab,sort,quantity=1;
     private long sent;
-    private boolean inventoryPayout;
+
     private Board waiting;
     private List<Component> tooltip;
 
@@ -112,13 +112,13 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     private static final int SIZE=32;
     private static final String[] SORT={"Name","Price ↓","Price ↑"};
     private boolean quoted(Board b){
-        return b!=null&&selected.equals(b.selected())&&quantity==b.requested()&&b.inventoryPayout()==(tab==0&&inventoryPayout);
+        return b!=null&&selected.equals(b.selected())&&quantity==b.requested();
     }
     private void request(boolean confirm){
         Board b=menu.board;
         if(!vendor||selected.isEmpty()||quantity<1||stale()||busy()||b.funds()<0)return;
         sent=System.nanoTime();waiting=b;changed=0;
-        PacketDistributor.sendToServer(new Order(menu.containerId,b.session(),b.sequence(),selected,quantity,confirm,tab==0&&inventoryPayout));
+        PacketDistributor.sendToServer(new Order(menu.containerId,b.session(),b.sequence(),selected,quantity,confirm,false));
     }
     @Override protected void containerTick(){
         super.containerTick();
@@ -130,17 +130,29 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     private void cellTip(Row row){
         var lines=new ArrayList<Component>();
         lines.add(row.icon().getHoverName());
-        lines.add(Component.literal("§6"+decimal(row.price())+" §espurs / unit"));
+        lines.add(Component.literal("§6"+decimal(row.price())+(row.sell()?" §eest. for one":" §espurs / unit")));
         if(row.sell()){
             if(row.remaining()==0)lines.add(Component.literal("§cDemand unavailable"));
-            else lines.add(Component.literal("§7Unit price falls as you sell"));
+            lines.add(Component.literal("Clears in "+menu.board.seconds()+"s • final price varies"));
+            lines.add(Component.literal("Reserve "+spurs(row.reserve())+" • supplied "+row.supply()+" • yours "+row.mine()));
+            lines.add(Component.literal("Last price "+(row.last()<0?"—":decimal(row.last()))+" • your last "+row.settled()+" → "+spurs(row.earnings())));
+            lines.add(Component.literal("Your claim "+spurs(menu.board.claim())+" Spurs"));
             lines.add(Component.literal("§7In inventory  §b"+String.format(Locale.ROOT,"%,d",held(row))));
         }
         tooltip=lines;
     }
-    private String payoutLabel(){return inventoryPayout?"Inventory":"Bank";}
-    private void payoutTip(){tip("Sale payout: "+payoutLabel(),"Click to switch Bank / Inventory");}
-    private void togglePayout(){inventoryPayout=!inventoryPayout;if(!selected.isEmpty()){changed=System.nanoTime();request(false);}}
+    private static String spurs(long micros){return java.math.BigDecimal.valueOf(micros,6).stripTrailingZeros().toPlainString();}
+    private String payoutLabel(){return "Withdraw";}
+    private void payoutTip(){
+        Board b=menu.board;
+        if(b!=null)tip("Claim "+spurs(b.claim())+" Spurs","Withdraw whole Spurs to bank",b.message());
+    }
+    private void withdraw(){
+        Board b=menu.board;
+        if(!vendor||stale()||busy()||b.claim()<Market.UNIT||b.funds()<0)return;
+        sent=System.nanoTime();waiting=b;
+        PacketDistributor.sendToServer(new Order(menu.containerId,b.session(),b.sequence(),"",1,true,true));
+    }
     private void grid(GuiGraphics g,List<Row> rows,int x,int y){
         control(g,10,27,39,"Sell",tab==0,x,y);
         control(g,50,27,39,"Buy",tab==1,x,y);
@@ -163,7 +175,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         control(g,11,134,sortWidth,SORT[sort],false,x,y);
         if(over(x,y,11,134,sortWidth,16))tip("Sort by "+SORT[sort]);
         if(payout){
-            control(g,75,134,67,payoutLabel(),inventoryPayout,x,y);
+            control(g,75,134,67,payoutLabel(),menu.board!=null&&menu.board.claim()>=Market.UNIT,x,y);
             if(over(x,y,75,134,67,16))payoutTip();
         }
         if(pages>1){
@@ -177,8 +189,15 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         control(g,11,27,20,"<",false,x,y);
         g.renderItem(r.icon(),38,27);
         text(g,fit(name(r),134),59,31,CREAM);
-        center(g,decimal(r.price())+" spurs / unit",104,49,GOLD);
-        center(g,r.sell()?held(r)+" held":"Exchange exclusive",104,61,MUTED);
+        if(r.sell()){
+            double estimate=r.reserve()/(double)Market.UNIT/(r.supply()+Math.max(1d,quantity));
+            center(g,fit("~"+decimal(estimate)+"/unit • final in "+b.seconds()+"s",182),104,48,GOLD);
+            center(g,fit("Pool "+spurs(r.reserve())+" • "+r.supply()+" in • "+r.mine()+" yours",182),104,60,CREAM);
+            if(over(x,y,12,44,184,28))cellTip(r);
+        }else{
+            center(g,decimal(r.price())+" spurs / unit",104,49,GOLD);
+            center(g,"Exchange exclusive",104,61,MUTED);
+        }
         control(g,53,75,20,"-",false,x,y);
         art(g,76,75,398,118,56,16);
         control(g,135,75,20,"+",false,x,y);
@@ -190,11 +209,19 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
             busy()?"...":!b.message().isEmpty()?b.message():!ready?"":b.accepted()==0?
             (r.remaining()==0?(r.sell()?"Demand unavailable":"Settlement unavailable"):"Try more units"):!can?(r.sell()?"Not enough items":"Insufficient funds"):
             b.accepted()<quantity?"Partial fill":"";
-        center(g,fit(note,180),104,98,GOLD);
-        if(ready&&b.accepted()>0)center(g,b.accepted()+" of "+quantity+"  ·  "+b.total()+" spurs total",104,114,CREAM);
-        String action=!ready?"Quote":r.sell()?"Sell":"Buy";
+        if(note.isEmpty()&&r.sell())note=r.reserve()==0?"Zero reserve • may pay 0":"Final price can fall • no returns";
+        center(g,fit(note,180),104,97,GOLD);
+        if(ready&&b.accepted()>0){
+            if(r.sell()){
+                long personal=dev.bruz.economy.core.Clearing.payout(r.reserve(),r.mine()+quantity,r.supply()+quantity);
+                center(g,fit("Est. +"+spurs(b.total())+" • total "+spurs(personal),184),104,112,CREAM);
+                if(over(x,y,10,108,188,17))tip("New units ~"+spurs(b.total()),"Window total ~"+spurs(personal),
+                    "Supply can lower the price. Further funding can raise it.","Submissions are irreversible.");
+            }else center(g,b.accepted()+" of "+quantity+"  ·  "+b.total()+" spurs total",104,114,CREAM);
+        }
+        String action=!ready?(r.sell()?"Estimate":"Quote"):r.sell()?"Submit":"Buy";
         if(r.sell()){
-            control(g,11,132,67,payoutLabel(),inventoryPayout,x,y);
+            control(g,11,132,67,payoutLabel(),menu.board!=null&&menu.board.claim()>=Market.UNIT,x,y);
             if(over(x,y,11,132,67,16))payoutTip();
             control(g,82,132,115,action,can,x,y);
         }else control(g,50,132,108,action,can,x,y);
@@ -235,11 +262,11 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
             else if(over(x,y,159,75,34,16)){
                 for(Row r:rows)if(r.id().equals(selected))
                     amount.setValue(""+Math.clamp(Math.min(r.remaining(),r.sell()?held(r):r.icon().getMaxStackSize()),1,Market.MAX_ORDER));
-            }else if(tab==0&&over(x,y,11,132,67,16))togglePayout();
+            }else if(tab==0&&over(x,y,11,132,67,16))withdraw();
             else if(tab==0?over(x,y,82,132,115,16):over(x,y,50,132,108,16))request(quoted(menu.board));
         }else if(over(x,y,10,27,79,16)){
             tab=x<50?0:1;search.setValue("");reset();
-        }else if(vendor&&tab==0&&over(x,y,75,134,67,16))togglePayout();
+        }else if(vendor&&tab==0&&over(x,y,75,134,67,16))withdraw();
         else if(over(x,y,11,134,vendor&&tab==0?61:68,16)){sort=(sort+1)%SORT.length;reset();}
         else if(over(x,y,vendor&&tab==0?144:118,134,17,16))flip(-1);
         else if(over(x,y,180,134,17,16))flip(1);

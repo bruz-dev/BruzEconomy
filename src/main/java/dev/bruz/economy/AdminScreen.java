@@ -1,5 +1,6 @@
 package dev.bruz.economy;
 
+import dev.bruz.economy.core.Budget;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -20,11 +21,15 @@ final class AdminScreen extends Screen {
     private static final String[] FIELDS={"","Sector","Start","Floor","Ceiling","Minutes","Depth","Chunks"};
     private static final String[] HELP={"","Shared procurement budget category","Opening spurs per unit. Changing resets the pool",
         "Minimum purchase price","Highest reference price","Minutes per unit per active player","Starting price depth • 32 to 1,000,000","Territory size • 0 to 25"};
-    private static final String[] LABELS={"Trading","Demand budget","Supply memory","Population avg.",
-        "Reserve hours","Sink response","Stock hours","Stock estimate"};
-    private static final String[] HINTS={"Allow players to trade","Spurs per 24 active player-hours","Active minutes • 5 to 1,440",
-        "Active minutes • 1 to 1,440","Capacity in hours • 1 to 168","Restock sensitivity • 0 to 0.75","Hours per active player • 0 disables","Ledger correction only. No bank transfer"};
-    private enum Mode { LIST, PICK, POOL, FIELD, RULE, REMOVE, CUSTOM }
+    private static final String[] LABELS={"Trading","Spurs / hour","Clear seconds","Trends",
+        "Shop memory","Sink response","Trend curve","Stock estimate"};
+    private static final String[] HINTS={"Allow players to trade","Per active player-hour • up to 6 decimals","15 to 3600 • multiples of 15",
+        "Enable or freeze all trends","Shop flow memory • 5 to 1440 minutes","Restock sensitivity • 0 to 0.75",
+        "Edit horizon weights","Ledger correction only. No bank transfer"};
+    private enum Mode { LIST, PICK, POOL, FIELD, RULE, REMOVE, CUSTOM, BUDGET, NODE, CURVE }
+    private double[] weights;
+    private int drag=-1;
+    private final List<String> nodes=new ArrayList<>();
     private record Entry(String key,ItemStack icon,String name){}
     private record Hit(int x,int y,int w,int h,Runnable action){
         boolean contains(int u,int v){return u>=x&&v>=y&&u<x+w&&v<y+h;}
@@ -41,6 +46,9 @@ final class AdminScreen extends Screen {
     AdminScreen(Admin.Panel data){super(Component.literal("Exchange desk"));panel=data;}
     void update(Admin.Panel data){
         panel=data;busy=false;
+        if(data.notice().equals("Queued")){
+            if(mode==Mode.NODE)budget();else browse(tab);
+        }
         if(data.notice().equals("Saved")||data.notice().equals("Recipes updated")||data.notice().equals("Settings changed")||data.notice().equals("Stock changed"))browse(tab);
         notice=data.notice();
     }
@@ -51,6 +59,7 @@ final class AdminScreen extends Screen {
     }
     private void back(){
         if(mode==Mode.LIST){onClose();return;}
+        if(mode==Mode.NODE){budget();return;}
         if(mode==Mode.REMOVE){mode=Mode.POOL;layout();return;}
         if(mode==Mode.FIELD&&key.startsWith("rate.")){key="good."+key.substring(5);mode=Mode.POOL;layout();return;}
         browse(tab);
@@ -68,7 +77,14 @@ final class AdminScreen extends Screen {
     }
     private void layout(){
         clearWidgets();setFocused(null);hits.clear();
-        if(mode==Mode.PICK||mode==Mode.LIST&&tab!=3){
+        if(mode==Mode.NODE){
+            if(key.startsWith("group.")){
+                input(18,59,94,32,"Group",draft[0],v->draft[0]=v.strip());
+                input(132,59,54,24,"Share %",draft[1],v->draft[1]=v.strip());
+            }
+            input(18,98,52,18,"Volatility",draft[3],v->draft[3]=v.strip());
+            input(82,98,48,18,"Max",draft[4],v->draft[4]=v.strip());
+        }else if(mode==Mode.PICK||mode==Mode.LIST&&tab!=3){
             entries=buildEntries();filter();
             input(26,138,86,128,"Search",query,s->{query=s;page=0;filter();});
         }else if(mode==Mode.POOL){
@@ -76,7 +92,7 @@ final class AdminScreen extends Screen {
                 int index=tab==0?(i==0?1:0):PAGES[part][i];
                 if(index>0)input(20+92*(i%2),65+40*(i/2),75,index==1?32:22,FIELDS[index],draft[index],s->draft[index]=s.strip());
             }
-        }else if((mode==Mode.FIELD&&!key.equals("experimentalTrading"))||mode==Mode.CUSTOM)
+        }else if((mode==Mode.FIELD&&!toggle())||mode==Mode.CUSTOM)
             input(24,82,160,mode==Mode.CUSTOM?150:28,mode==Mode.CUSTOM?"namespace:path":"Value",value,s->value=s.strip());
     }
     private void filter(){
@@ -138,7 +154,9 @@ final class AdminScreen extends Screen {
         layout();
     }
     private void field(String k){
-        key=k;previous=value=panel.values().get(k);mode=Mode.FIELD;notice="";layout();
+        key=k;previous=value=panel.values().get(k);mode=Mode.FIELD;notice="";
+        if(k.equals("curve")){weights=Budget.curve(value);mode=Mode.CURVE;drag=-1;}
+        layout();
     }
     private void art(GuiGraphics g,int x,int y,int u,int v,int w,int h){g.blit(ART,x,y,u,v,w,h,512,256);}
     private String fit(String s,int w){return font.width(s)>w?font.plainSubstrByWidth(s,w-6)+"..":s;}
@@ -189,7 +207,7 @@ final class AdminScreen extends Screen {
                 if(hover)hint(HINTS[n]);
                 hits.add(new Hit(12,y,184,19,()->field(k)));
             }
-            draw(g,"Market rules",13,138,MUTED);
+            button(g,11,134,126,"Budget groups",true,this::budget);
         }else{
             for(int i=0;i<32;i++){
                 int x=12+23*(i%8),y=46+21*(i/8),n=page*32+i;
@@ -215,6 +233,99 @@ final class AdminScreen extends Screen {
             if(hot(161,134,19,16))hint((page+1)+" / "+pages());
             button(g,181,134,16,">",false,()->flip(1));
         }
+    }
+    private boolean toggle(){return key.equals("experimentalTrading")||key.equals("trends");}
+    private void budget(){
+        mode=Mode.BUDGET;page=0;nodes.clear();notice="";
+        var values=panel.values();
+        for(String group:new TreeSet<>(values.keySet()))if(group.startsWith("group.")){
+            nodes.add(group.substring(6));
+            values.entrySet().stream().filter(e->e.getKey().startsWith("member.")&&e.getValue().equals(group.substring(6)))
+                .map(e->e.getKey().substring(7)).sorted().forEach(nodes::add);
+        }
+        layout();
+    }
+    private void movePage(int d){page=Math.clamp(page+d,0,Math.max(0,(nodes.size()-1)/5));}
+    private void editNode(String id){
+        boolean group=!id.contains(":");
+        key=(group?"group.":"trend.")+id;
+        var trend=panel.values().getOrDefault("trend."+id,"true,2,5").split(",");
+        draft=new String[]{id,panel.values().getOrDefault("group."+id,"0"),trend[0],trend[1],trend[2]};
+        mode=Mode.NODE;layout();
+    }
+    private void sheet(GuiGraphics g){
+        button(g,10,27,20,"<",false,this::back);
+        String summary=panel.values().get("assigned");
+        draw(g,fit(summary,159),35,31,GOLD);
+        if(hot(33,27,163,16))hint(summary,"Rounded baseline + trend (points) = effective","Edits apply after clearing. Use Sell to add or move items.");
+        for(int i=0;i<5&&page*5+i<nodes.size();i++){
+            String id=nodes.get(page*5+i),info=panel.values().get("share."+id);
+            boolean group=!id.contains(":");
+            int y=45+17*i;
+            g.fill(11,y,197,y+16,hot(11,y,186,16)?0xff694232:0xff3c282a);
+            draw(g,fit(group?id:"  "+id.substring(id.indexOf(':')+1),71),13,y+4,group?GOLD:CREAM);
+            draw(g,fit(info.split(" • ")[0],109),86,y+4,CREAM);
+            if(hot(11,y,186,16))hint(id,info.replace(" • ","  "),group?"Edit group":"Equal baseline • edit trend");
+            hits.add(new Hit(11,y,186,16,()->editNode(id)));
+        }
+        button(g,11,134,61,"+ Group",true,()->editNode(""));
+        button(g,74,134,51,"Curve",false,()->field("curve"));
+        button(g,130,134,20,"<",false,()->movePage(-1));
+        center(g,""+(page+1),163,138,GOLD);
+        button(g,176,134,20,">",false,()->movePage(1));
+    }
+    private void node(GuiGraphics g){
+        boolean group=key.startsWith("group.");
+        button(g,10,27,20,"<",false,this::budget);
+        draw(g,fit(group?"Group name / share %":draft[0],155),36,31,GOLD);
+        if(group){inset(g,14,55,104);inset(g,128,55,63);}
+        else center(g,fit(panel.values().get("share."+draft[0]).split(" • ")[0]+" local",177),104,58,CREAM);
+        draw(g,"Vol. pp",16,80,MUTED);draw(g,"Max pp",80,80,MUTED);
+        inset(g,14,94,60);inset(g,78,94,56);
+        boolean on=Boolean.parseBoolean(draft[2]);
+        button(g,137,94,56,on?"On":"Off",on,()->draft[2]=Boolean.toString(!on));
+        if(group&&key.length()>6)button(g,11,134,60,"Remove",false,()->send(key,""));
+        button(g,84,134,111,"Queue change",true,()->send(key,group?String.join(",",draft):String.join(",",draft[2],draft[3],draft[4])));
+    }
+    private int point(int i){return 19+(int)Math.round(168*Math.log(Budget.hours(i))/Math.log(2160));}
+    private void adjust(double y){weights[drag]=Math.clamp(Math.round((88-y)*100/42),0,100);}
+    @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy){
+        if(mode==Mode.CURVE&&drag>=0&&!busy){adjust(y-top);return true;}
+        return super.mouseDragged(x,y,button,dx,dy);
+    }
+    @Override public boolean mouseReleased(double x,double y,int button){
+        drag=-1;return super.mouseReleased(x,y,button);
+    }
+    private void curve(GuiGraphics g){
+        button(g,10,27,20,"<",false,this::back);
+        draw(g,"Horizon • 1h to 90d",36,31,GOLD);
+        g.fill(13,44,195,91,0xff3c282a);
+        for(int i=0;i<7;i++){
+            int n=i,x=point(i),y=88-(int)Math.min(100,weights[i])*42/100;
+            if(i>0)for(int u=point(i-1);u<x;u++){
+                double w=weights[i-1]+(weights[i]-weights[i-1])*(u-point(i-1))/(x-point(i-1));
+                int v=88-(int)Math.min(100,w)*42/100;
+                g.fill(u,v,u+1,89,0xff85573b);
+            }
+            g.fill(x-2,y-2,x+3,y+3,GOLD);
+            if(hot(x-7,43,15,49))hint(Budget.hours(i)+" hours • "+weights[i],"Drag vertically to change weight");
+            hits.add(new Hit(x-7,43,15,49,()->{drag=n;adjust(my);}));
+        }
+        // Independent, repeatable preview at six-hour intervals.
+        Random random=new Random(37);
+        double[] z=new double[7];
+        double norm=0;
+        for(double w:weights)norm=Math.hypot(norm,w);
+        for(int x=16;x<192;x++){
+            Budget.evolve(z,random,21600);
+            double signal=0;
+            for(int i=0;i<7;i++)if(norm>0)signal+=weights[i]/norm*z[i];
+            int y=105-(int)Math.clamp(Math.round(signal*5),-12,12);
+            g.fill(x,y,x+1,y+2,CREAM);
+        }
+        center(g,"44-day signal preview",104,120,MUTED);
+        button(g,11,134,80,"Reset",false,()->weights=Budget.curve(Budget.DEFAULT_CURVE));
+        button(g,95,134,101,"Queue curve",true,()->send("curve",String.join(",",Arrays.stream(weights).mapToObj(Double::toString).toList())));
     }
     private void detail(GuiGraphics g){
         button(g,10,27,20,"<",false,this::back);
@@ -258,9 +369,9 @@ final class AdminScreen extends Screen {
             String help=custom?"namespace:path":key.startsWith("rate.")?"Spurs per unit":HINTS[key.equals("stock")?Admin.POLICY.size():Admin.POLICY.indexOf(key)];
             center(g,fit(help,176),104,58,GOLD);
             if(hot(15,53,178,17))hint(help);
-            if(!custom&&key.equals("experimentalTrading")){
+            if(!custom&&toggle()){
                 boolean on=Boolean.parseBoolean(value);
-                button(g,53,78,102,on?"Open":"Paused",on,()->value=Boolean.toString(!on));
+                button(g,53,78,102,on?"Enabled":"Disabled",on,()->value=Boolean.toString(!on));
             }else inset(g,19,78,170);
             if(!custom)center(g,fit("Current   "+previous,172),104,109,MUTED);
             button(g,53,134,102,custom?"Next":key.equals("stock")?"Reconcile":"Save",true,()->{
@@ -276,7 +387,7 @@ final class AdminScreen extends Screen {
             center(g,remove?"Remove from "+TABS[tab]+"?":key.startsWith("out:")?"All recipes for output":"One recipe",104,58,GOLD);
             center(g,fit(key,176),104,80,CREAM);
             if(hot(12,76,184,20))hint(key);
-            center(g,remove?"Pool will be deleted":"Reloads server data",104,108,MUTED);
+            center(g,remove?"Reserve stays dormant":"Reloads server data",104,108,MUTED);
             button(g,53,134,102,action,true,()->send(key,remove?"":restore?"on":"off"));
         }
     }
@@ -295,7 +406,10 @@ final class AdminScreen extends Screen {
         String shortText=fit(status,94);
         draw(g,shortText,194-font.width(shortText),12,GOLD);
         if(hot(100,7,96,17))hint(status);
-        if(mode==Mode.LIST||mode==Mode.PICK)list(g);else detail(g);
+        if(mode==Mode.BUDGET)sheet(g);
+        else if(mode==Mode.NODE)node(g);
+        else if(mode==Mode.CURVE)curve(g);
+        else if(mode==Mode.LIST||mode==Mode.PICK)list(g);else detail(g);
         g.pose().popPose();
         for(var widget:children())if(widget instanceof EditBox box)box.render(g,x,y,partial);
         if(tip!=null)g.renderComponentTooltip(font,tip,x,y);
@@ -309,6 +423,7 @@ final class AdminScreen extends Screen {
         return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy){
+        if(mode==Mode.BUDGET){movePage(dy>0?-1:1);return true;}
         if(!busy&&(mode==Mode.LIST||mode==Mode.PICK)&&dy!=0)flip(dy>0?-1:1);
         return true;
     }

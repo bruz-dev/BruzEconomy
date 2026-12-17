@@ -54,8 +54,8 @@ public final class StoreTest {
                 s.stage(id,goods);
                 if(!MarketStore.open(root,x->true).quarantined())throw new AssertionError("stage crash");
             }
-            s.market.commit(q,false);s.complete(id);restarted=MarketStore.open(root,x->true);if(!restarted.quarantined()||restarted.market.issued()!=q.total())throw new AssertionError("completed crash quarantine");
-            s.checkpoint(false);restarted=MarketStore.open(root,x->true);if(restarted.quarantined()||!restarted.canTrade()||restarted.market.issued()!=q.total())throw new AssertionError("checkpoint");
+            s.market.submit(new UUID(0,1),q);s.complete(id);restarted=MarketStore.open(root,x->true);if(!restarted.quarantined()||restarted.market.issued()!=0)throw new AssertionError("completed crash quarantine");
+            s.checkpoint(false);restarted=MarketStore.open(root,x->true);if(restarted.quarantined()||!restarted.canTrade()||restarted.market.issued()!=0)throw new AssertionError("checkpoint");
             restarted.backup();if(!Files.exists(root.resolve("market.backup.bin")))throw new AssertionError("backup");
             Files.writeString(cfg,Files.readString(cfg)+"tag.test=VENDOR_BUYS,tagged,3,1,4,3,256,0\n");
             restarted=restarted.reload(x->true,key->List.of("minecraft:iron_ingot","minecraft:beetroot"));
@@ -70,9 +70,24 @@ public final class StoreTest {
             var changed=restarted.edit(edit,x->true,k->List.of("minecraft:beetroot"));
             changed.market.setPrice("bruzeconomy:market_display",55);changed.save();
             changed=MarketStore.open(root,x->true,k->List.of("minecraft:beetroot"));
-            if(changed.market.views().stream().noneMatch(v->v.id().equals("minecraft:apple"))||changed.market.referencePrice("bruzeconomy:market_display")!=55||changed.market.issued()!=q.total())throw new AssertionError("edit restart");
+            if(changed.market.views().stream().anyMatch(v->v.id().equals("minecraft:apple")))throw new AssertionError("early activation");
+            for(int i=0;i<4;i++)changed.measure(0);
+            if(changed.market.views().stream().noneMatch(v->v.id().equals("minecraft:apple"))||changed.market.referencePrice("bruzeconomy:market_display")!=55||changed.market.ledger.claim(new UUID(0,1))!=q.total())throw new AssertionError("edit restart");
             edit.remove("good.minecraft:apple");
-            if(changed.edit(edit,x->true,k->List.of("minecraft:beetroot")).market.views().stream().anyMatch(v->v.id().equals("minecraft:apple")))throw new AssertionError("remove");
+            changed=changed.edit(edit,x->true,k->List.of("minecraft:beetroot"));
+            for(int i=0;i<4;i++)changed.measure(0);
+            if(changed.market.views().stream().anyMatch(v->v.id().equals("minecraft:apple")))throw new AssertionError("remove");
+            UUID player=new UUID(0,1);
+            long issued=changed.market.ledger.issued();
+            var tx=changed.prepare(player,null,0,"withdraw=1");
+            changed.stage(tx,false);
+            var crash=MarketStore.open(root,x->true,k->List.of("minecraft:beetroot"));
+            if(!crash.quarantined()||crash.market.ledger.claim(player)!=issued)throw new AssertionError("ambiguous bank credit");
+            changed.market.ledger.withdraw(player,1);
+            changed.complete(tx);
+            crash=MarketStore.open(root,x->true,k->List.of("minecraft:beetroot"));
+            if(!crash.quarantined()||crash.market.ledger.claim(player)!=issued-Market.UNIT||crash.market.ledger.issued()!=issued)
+                throw new AssertionError("withdrawal replay");
             System.out.println("PASS: store, prepare/restart, applied/restart, checkpoint and backup");
         }finally{try(var files=Files.walk(root)){for(Path p:files.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}}
     }

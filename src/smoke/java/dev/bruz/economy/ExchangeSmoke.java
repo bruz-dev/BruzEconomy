@@ -55,7 +55,7 @@ public final class ExchangeSmoke {
                 var order=new ExchangeNetwork.Order(1,UUID.randomUUID(),2,"minecraft:iron_ingot",2,true,true);
                 ExchangeNetwork.Order.CODEC.encode(buffer,order);
                 test.assertTrue(order.equals(ExchangeNetwork.Order.CODEC.decode(buffer)),"payout order packet");
-                var board=new ExchangeNetwork.Board(1,order.session(),2,0,false,0,order.id(),2,2,1,true,"",java.util.List.of());
+                var board=new ExchangeNetwork.Board(1,order.session(),2,0,false,0,order.id(),2,2,1,1234567L,37,"",java.util.List.of());
                 ExchangeNetwork.Board.CODEC.encode(buffer,board);
                 test.assertTrue(board.equals(ExchangeNetwork.Board.CODEC.decode(buffer)),"payout board packet");
                 var edit=new Admin.Edit(panel.token(),"dailyCap","100");
@@ -109,24 +109,23 @@ public final class ExchangeSmoke {
         var m=BruzEconomy.store.market;
         inv.setItem(0,new ItemStack(Items.IRON_INGOT,3));
         var zero=m.quote("minecraft:iron_ingot",1);
-        test.assertTrue(zero.accepted()==0 && zero.total()==0,"zero-payout quote");
-        try{
-            Settlement.execute(p,vendor,zero);
-            test.fail("zero-payout sale accepted");
-        }catch(IllegalStateException expected){
-            test.assertTrue(inv.getItem(0).getCount()==3 && account.getBalance()==0,"zero-payout side effects");
-        }
+        test.assertTrue(zero.accepted()==1&&zero.total()==0,"zero reserve estimate");
         for(int i=0;i<720;i++)m.tickMinute(4);
         var sale=m.quote("minecraft:iron_ingot",2);
         test.assertTrue(sale.accepted()==2 && sale.total()>0,"rounded sale quote");
         Settlement.execute(p,vendor,sale);
-        test.assertTrue(inv.getItem(0).getCount()==1 && account.getBalance()==sale.total(),"delivery");
+        test.assertTrue(inv.getItem(0).getCount()==1 && account.getBalance()==0&&m.ledger.claim(p.getUUID())==0,"delivery");
         try{
             Settlement.execute(p,vendor,sale);
             test.fail("replayed sale");
         }catch(IllegalStateException expected){
             test.assertTrue(inv.getItem(0).getCount()==1,"replay removed items");
         }
+        m.tickMinute(0);
+        long cleared=m.ledger.issued();
+        test.assertTrue(m.ledger.claim(p.getUUID())==sale.total(),"clearing");
+        int paid=Settlement.withdraw(p,vendor);
+        test.assertTrue(paid==sale.total()/1000000&&m.ledger.issued()==cleared&&m.ledger.claim(p.getUUID())==sale.total()%1000000,"conversion");
         BankAdapter.settle(account,300,true);
         m.reconcile(account.getBalance());
         var purchase=m.quote("bruzeconomy:market_display",1);
@@ -135,7 +134,7 @@ public final class ExchangeSmoke {
             Settlement.execute(p,vendor,purchase);
             test.fail("full inventory accepted");
         }catch(IllegalStateException expected){
-            test.assertTrue(account.getBalance()==300+sale.total(),"lost money on full inventory");
+            test.assertTrue(account.getBalance()==300+paid,"lost money on full inventory");
         }
         inv.setItem(1,ItemStack.EMPTY);
         level.setBlockAndUpdate(pos.east(),BruzEconomy.DISPLAY.get().defaultBlockState());
@@ -146,26 +145,17 @@ public final class ExchangeSmoke {
             Settlement.execute(p,vendor,purchase);
             test.fail("remote order accepted");
         }catch(IllegalStateException expected){
-            test.assertTrue(account.getBalance()==300+sale.total(),"display debit");
+            test.assertTrue(account.getBalance()==300+paid,"display debit");
         }
         p.containerMenu=vendor;
         Settlement.execute(p,vendor,purchase);
-        test.assertTrue(inv.getItem(1).is(BruzEconomy.DISPLAY_ITEM.get()) && account.getBalance()==300+sale.total()-purchase.total(),"broker purchase");
-        int beforeCash=account.getBalance();
-        long issued=m.issued();
-        inv.setItem(0,new ItemStack(Items.IRON_INGOT,3));
-        var cash=m.quote("minecraft:iron_ingot",2);
-        test.assertTrue(cash.accepted()==2&&cash.total()==1,"cash quote");
+        test.assertTrue(inv.getItem(1).is(BruzEconomy.DISPLAY_ITEM.get()) && account.getBalance()==300+paid-purchase.total(),"broker purchase");
         try{
-            Settlement.execute(p,vendor,cash,true);
-            test.fail("cash payout accepted into full inventory");
+            Settlement.withdraw(p,vendor);
+            test.fail("duplicate withdrawal");
         }catch(IllegalStateException expected){
-            test.assertTrue(inv.getItem(0).getCount()==3&&account.getBalance()==beforeCash&&m.issued()==issued,"failed cash side effects");
+            test.assertTrue(m.ledger.issued()==cleared,"duplicate issuance");
         }
-        inv.setItem(0,new ItemStack(Items.IRON_INGOT,2));
-        Settlement.execute(p,vendor,cash,true);
-        test.assertTrue(ItemStack.isSameItemSameComponents(inv.getItem(0),dev.ithundxr.createnumismatics.content.backend.Coin.SPUR.asStack())
-            &&inv.getItem(0).getCount()==1&&account.getBalance()==beforeCash&&m.issued()==issued+1,"cash payout in freed slot");
         var state=level.getBlockState(pos);
         test.assertTrue(!state.onDestroyedByPlayer(level,pos,p,false,level.getFluidState(pos)),"survival removed vendor");
         test.assertTrue(state.onDestroyedByPlayer(level,pos,builder,false,level.getFluidState(pos)),"creative removal failed");

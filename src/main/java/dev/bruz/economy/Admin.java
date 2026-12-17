@@ -13,8 +13,8 @@ import java.io.IOException;
 import java.util.*;
 
 final class Admin {
-    static final List<String> POLICY=List.of("experimentalTrading","dailyCap","memoryMinutes","populationMinutes",
-        "reserveHours","sinkResponse","stockHours");
+    static final List<String> POLICY=List.of("experimentalTrading","hourlyRate","clearingSeconds","trends",
+        "memoryMinutes","sinkResponse","curve");
     private record Session(UUID token,Properties settings,long stock){}
     private static final Map<UUID,Session> sessions=new HashMap<>();
     static void invalidate(){sessions.clear();}
@@ -64,6 +64,28 @@ final class Admin {
         Map<String,String> values=new TreeMap<>();
         for(String k:props.stringPropertyNames())
             if(POLICY.contains(k)||k.startsWith("good.")||k.startsWith("tag."))values.put(k,props.getProperty(k));
+        Budget budget=store.draft;
+        values.putIfAbsent("hourlyRate",java.math.BigDecimal.valueOf(budget.daily,6)
+            .divide(java.math.BigDecimal.valueOf(24),6,java.math.RoundingMode.DOWN).stripTrailingZeros().toPlainString());
+        var projected=store.market.preview(budget);
+        values.put("assigned",String.format(Locale.ROOT,"%.3f%% %s",100*budget.sum,
+            budget.sum>1.0000000001?"scaled to 100%":String.format(Locale.ROOT,"• %.2f%% free",100*(1-budget.sum))));
+        for(String node:budget.nodes()){
+            boolean group=!node.contains(":");
+            if(group)values.put("group."+node,Double.toString(100*budget.configured(node)));
+            values.put("trend."+node,props.getProperty("trend."+node,"true,2,5"));
+            double base=budget.baseline(node),effective=projected.get(node);
+            String info=String.format(Locale.ROOT,"%.2f %+.2f = %.2f%%",base*100,(effective-base)*100,effective*100);
+            if(group)info+=String.format(Locale.ROOT," • %.4f/h",effective*budget.daily/24/Market.UNIT);
+            else{
+                var ledger=store.market.ledger;
+                info+=String.format(Locale.ROOT," • reserve %.6f • in %d • last %s",
+                    ledger.reserve(node)/(double)Market.UNIT,ledger.total(node),ledger.price(node)<0?"—":String.format(Locale.ROOT,"%.6f",ledger.price(node)));
+            }
+            values.put("share."+node,info);
+        }
+        for(var g:store.config.goods())if(g.direction()==Market.Direction.VENDOR_BUYS)
+            values.put("member."+g.id(),g.sector().toLowerCase(Locale.ROOT));
         Map<String,ItemStack> icons=new TreeMap<>();
         for(var v:store.market.views()){
             if(v.direction()==Market.Direction.VENDOR_SELLS)values.put("rate."+v.id(),Double.toString(store.market.referencePrice(v.id())));
@@ -135,7 +157,38 @@ final class Admin {
                 }
                 store.save();
             }else{
-                if(POLICY.contains(key)){
+                if(key.startsWith("group.")||key.startsWith("trend.")){
+                    String old=key.substring(6);
+                    if(key.startsWith("trend.")){
+                        if(!store.draft.nodes().contains(old))throw new IllegalArgumentException("Unknown node");
+                        props.setProperty(key,value);
+                    }else{
+                        // Materialise implicit equal groups before the first explicit edit.
+                        for(String node:store.draft.nodes())if(!node.contains(":"))
+                            props.putIfAbsent("group."+node,Double.toString(store.draft.configured(node)*100));
+                        String[] fields=value.split(",",-1);
+                        if(!old.isEmpty()&&!props.containsKey(key))throw new IllegalArgumentException("Unknown group");
+                        if(value.isEmpty()){
+                            if(old.isEmpty())throw new IllegalArgumentException("Missing group");
+                            for(String k:props.stringPropertyNames())if((k.startsWith("good.")||k.startsWith("tag."))&&
+                                props.getProperty(k).startsWith("VENDOR_BUYS,")&&props.getProperty(k).split(",")[1].equalsIgnoreCase(old))
+                                throw new IllegalArgumentException("Move items and tags first");
+                            props.remove(key);props.remove("trend."+old);
+                        }else{
+                            if(fields.length!=5)throw new IllegalArgumentException("Invalid group fields");
+                            String name=fields[0].strip().toLowerCase(Locale.ROOT);
+                            if(!name.equals(old)&&props.containsKey("group."+name))throw new IllegalArgumentException("Duplicate group");
+                            if(!old.isEmpty()&&!old.equals(name)){
+                                for(String k:props.stringPropertyNames())if((k.startsWith("good.")||k.startsWith("tag."))&&
+                                    props.getProperty(k).startsWith("VENDOR_BUYS,")&&props.getProperty(k).split(",")[1].equalsIgnoreCase(old))
+                                    props.setProperty(k,"VENDOR_BUYS,"+name);
+                                props.remove(key);props.remove("trend."+old);
+                            }
+                            props.setProperty("group."+name,fields[1]);
+                            props.setProperty("trend."+name,String.join(",",fields[2],fields[3],fields[4]));
+                        }
+                    }
+                }else if(POLICY.contains(key)){
                     if(value.isBlank())throw new IllegalArgumentException("Missing value");
                     props.setProperty(key,value);
                 }else if(key.startsWith("good.")||key.startsWith("tag.")){
@@ -158,7 +211,7 @@ final class Admin {
             }
             invalidate();closeViews();
             BruzEconomy.LOG.info("{} set {} to {}",p.getScoreboardName(),key,value);
-            respond(p,"Saved");
+            respond(p,key.equals("stock")||key.startsWith("rate.")?"Saved":"Queued");
         }catch(Exception e){
             BruzEconomy.LOG.warn("Rejected edit of {} by {}",key,p.getScoreboardName(),e);
             String reason=e instanceof IllegalArgumentException?e.getMessage():null;

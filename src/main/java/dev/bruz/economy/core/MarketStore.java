@@ -15,12 +15,13 @@ public final class MarketStore {
     public record Config(Market.Policy policy,List<Market.Good> goods,long baseline,boolean experimentalTrading) {}
     private final Path root,state,journal;
     public final Config config;
-    public final Market market;
+    public Market market;
+    public final Budget draft;
     private boolean quarantined;
     private UUID inProgress;
     private static final long JOURNAL_LIMIT=1_048_576;
-    private MarketStore(Path root,Config config,Market market)throws IOException{
-        this.root=root;this.config=config;this.market=market;state=root.resolve("market.bin");journal=root.resolve("pending.log");
+    private MarketStore(Path root,Config config,Market market,Budget draft)throws IOException{
+        this.draft=draft;this.root=root;this.config=config;this.market=market;state=root.resolve("market.bin");journal=root.resolve("pending.log");
         quarantined=Files.exists(journal)&&Files.size(journal)>0;
     }
     public static MarketStore open(Path root,Predicate<String> exists)throws IOException{
@@ -47,6 +48,9 @@ public final class MarketStore {
         return copy;
     }
     private static void defaults(Properties p){
+        p.putIfAbsent("trends","false");
+        p.putIfAbsent("curve",Budget.DEFAULT_CURVE);
+        p.putIfAbsent("clearingSeconds","60");
         p.putIfAbsent("memoryMinutes",Integer.toString(Market.DEFAULT.memoryMinutes()));
         p.putIfAbsent("populationMinutes",Integer.toString(Market.DEFAULT.populationMinutes()));
         p.putIfAbsent("reserveHours",Integer.toString(Market.DEFAULT.reserveHours()));
@@ -85,14 +89,22 @@ public final class MarketStore {
             if(exists.test(id))goods.add(g);
         }
         Config c=new Config(policy,List.copyOf(goods),baseline,enabled);
+        Budget draft=new Budget(p,goods,policy.dailyCap());
         Path s=root.resolve("market.bin");Market m;boolean upgraded=false;
         if(prior!=null){
             if(prior.config.baseline!=baseline)throw new IOException("Use the stock command for reconciliation");
-            m=prior.market.reconfigure(policy,goods);
+            m=prior.market.reconfigure(policy,goods,draft);
         }else if(Files.exists(s)){
             int schema;
             try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){schema=in.readInt();}
-            try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){m=Market.read(in,policy,goods);if(in.read()!=-1)throw new IOException("trailing state bytes");}
+            try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){m=Market.read(in,policy,goods,draft);if(in.read()!=-1)throw new IOException("trailing state bytes");}
+            if(schema<7){
+                if(Files.exists(root.resolve("pending.log"))&&Files.size(root.resolve("pending.log"))>0)
+                    throw new IOException("Resolve pending journal with previous release before upgrading");
+                Path backup=root.resolve("pre-clearing.bin");
+                if(!Files.exists(backup))atomic(backup,out->Files.copy(s,out));
+                upgraded=true;
+            }
             if(schema<6){
                 if(Files.exists(root.resolve("pending.log"))&&Files.size(root.resolve("pending.log"))>0)
                     throw new IOException("Resolve pending journal with previous release before upgrading");
@@ -111,8 +123,9 @@ public final class MarketStore {
                 if(!Files.exists(backup))atomic(backup,out->Files.copy(s,out));
             }
         }
-        else {if(Files.exists(root.resolve("pending.log")))throw new IOException("journal exists without market state");m=new Market(policy,goods,baseline,new SecureRandom().nextLong());}
-        MarketStore store=new MarketStore(root,c,m);
+        else {if(Files.exists(root.resolve("pending.log")))throw new IOException("journal exists without market state");m=new Market(policy,goods,baseline,new SecureRandom().nextLong());m.configure(draft);}
+        for(var g:m.goods())if(!exists.test(g.id()))throw new IOException("Missing active item "+g.id());
+        MarketStore store=new MarketStore(root,c,m,draft);
         if(legacy){
             if(store.quarantined())throw new IOException("Resolve pending journal with previous release before upgrading");
             Files.copy(cfg,root.resolve("pre-amm.properties"),StandardCopyOption.REPLACE_EXISTING);
@@ -181,7 +194,7 @@ public final class MarketStore {
             sinkResponse=0.35
             stockHours=72
             # dailyCap is global spurs per 24 active player-hours.
-            # VENDOR_BUYS,sector (price discovered from completed sales)
+            # VENDOR_BUYS,sector (proportional clearing)
             # VENDOR_SELLS,sector,initial,min,max,minutesPerUnit,depth,chunkEquivalent
             """);
         for(var g:Market.defaults())b.append("good.").append(g.id().replace(":","\\:")).append('=').append(g.sell()?"VENDOR_BUYS,"+g.sector():row(g)).append('\n');
@@ -191,10 +204,23 @@ public final class MarketStore {
     public void quarantine(){quarantined=true;}
     public boolean canTrade(){return config.experimentalTrading&&!quarantined&&inProgress==null;}
     public void save()throws IOException{try{atomic(state,market::write);}catch(IOException|RuntimeException e){quarantine();throw e;}}
+    /** Publish a completed interval only after the entire snapshot is durable. */
+    public boolean measure(int seconds)throws IOException{
+        if(quarantined||inProgress!=null)throw new IOException("Settlement pending");
+        try{
+            Market next=market.copy();
+            next.partialTicks=next.partialActivity=0;
+            next.tickQuarter(seconds);
+            boolean closed=next.ledger.window()!=market.ledger.window();
+            atomic(state,next::write);
+            market=next;
+            return closed;
+        }catch(IOException|RuntimeException failure){quarantine();throw failure;}
+    }
     public void backup()throws IOException{save();atomic(root.resolve("market.backup.bin"),out->Files.copy(state,out));}
     public UUID prepare(UUID player,Market.Quote quote,long beforeBalance,String plan)throws IOException{
         if(!canTrade()||plan.length()>4096||plan.indexOf('\n')>=0||plan.indexOf('\r')>=0)throw new IOException("settlement unavailable");
-        UUID id=UUID.randomUUID();try{append("PREPARED "+id+" "+player+" "+quote+" before="+beforeBalance+" slots="+plan);inProgress=id;return id;}catch(IOException e){quarantine();throw e;}
+        UUID id=UUID.randomUUID();try{append("PREPARED "+id+" "+player+" window="+market.ledger.window()+" "+quote+" before="+beforeBalance+" slots="+plan);inProgress=id;return id;}catch(IOException e){quarantine();throw e;}
     }
     public void stage(UUID id,boolean goods)throws IOException{
         if(id==null||!id.equals(inProgress))throw new IOException("unknown settlement");

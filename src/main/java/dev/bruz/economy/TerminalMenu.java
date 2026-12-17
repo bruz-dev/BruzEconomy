@@ -19,7 +19,7 @@ abstract class TerminalMenu extends AbstractContainerMenu {
     int lastRefresh=-1000;
     String notice="";
     Market.Quote quote;
-    boolean inventoryPayout;
+
     Board board;
     long receivedAt;
 
@@ -45,7 +45,7 @@ abstract class TerminalMenu extends AbstractContainerMenu {
 
     @Override public final void broadcastChanges() {
         super.broadcastChanges();
-        if(owner!=null && owner.containerMenu==this && owner.getServer().getTickCount()-lastRefresh>=60 && stillValid(owner))
+        if(owner!=null && owner.containerMenu==this && owner.getServer().getTickCount()-lastRefresh>=20 && stillValid(owner))
             refresh();
     }
     void refresh() {
@@ -62,10 +62,10 @@ abstract class TerminalMenu extends AbstractContainerMenu {
             sequence++;
             notice="Quote expired";
         }
-        var rows=store.market.views().stream().map(Row::from).toList();
+        var rows=store.market.views().stream().map(v->Row.from(v,store.market,owner.getUUID())).toList();
         PacketDistributor.sendToPlayer(owner,new Board(containerId,session,sequence,System.currentTimeMillis(),
             store.quarantined(),funds,quote==null?"":quote.id(),quote==null?0:quote.requested(),
-            quote==null?0:quote.accepted(),quote==null?0:quote.total(),inventoryPayout,notice,rows));
+            quote==null?0:quote.accepted(),quote==null?0:quote.total(),store.market.ledger.claim(owner.getUUID()),(store.market.remaining()+19)/20,notice,rows));
         notice="";
     }
 
@@ -89,20 +89,31 @@ abstract class TerminalMenu extends AbstractContainerMenu {
             if(!stillValid(p) || !BruzEconomy.trading(p))return;
             sequence++; // consume before any external side effect
             var prior=quote;
-            boolean priorPayout=inventoryPayout;
+
             quote=null;
             try {
+                if(request.withdraw()){
+                    if(!request.confirm()||!request.id().isEmpty())throw new IllegalArgumentException();
+                    notice="Banked "+Settlement.withdraw(p,this)+" Spurs";
+                    p.sendSystemMessage(net.minecraft.network.chat.Component.literal(notice));
+                    refresh();
+                    return;
+                }
                 var current=BruzEconomy.store.market.quote(request.id(),request.quantity());
-                inventoryPayout=current.direction()==Market.Direction.VENDOR_BUYS && request.inventoryPayout();
-                if(!request.confirm() || !current.equals(prior) || priorPayout!=inventoryPayout || now-quotedAt>200){
+
+                if(!request.confirm() || !current.equals(prior) || now-quotedAt>200){
                     quote=current;
                     quotedAt=now;
                     if(request.confirm())notice="Price changed";
                 }else if(current.accepted()==0){
                     notice=current.direction()==Market.Direction.VENDOR_BUYS?"No payable demand at this quantity":"Settlement unavailable";
                 }else{
-                    Settlement.execute(p,this,current,inventoryPayout);
-                    notice=(current.direction()==Market.Direction.VENDOR_BUYS?"Sold ":"Bought ")+current.accepted()+"  /  "+current.total()+" spurs"+(inventoryPayout?" to inventory":"");
+                    Settlement.execute(p,this,current);
+                    notice=current.direction()==Market.Direction.VENDOR_BUYS?
+                        String.format(java.util.Locale.ROOT,"Submitted %d • est. %.6f • %ds",current.accepted(),
+                            current.total()/(double)Market.UNIT,(BruzEconomy.store.market.remaining()+19)/20):
+                        "Bought "+current.accepted()+" / "+current.total()+" Spurs";
+                    p.sendSystemMessage(net.minecraft.network.chat.Component.literal(notice));
                     p.inventoryMenu.broadcastChanges();
                 }
             }catch(IllegalArgumentException ignored){

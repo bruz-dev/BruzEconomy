@@ -1,6 +1,6 @@
-# BruzEconomy 0.2.0 beta
+# BruzEconomy 0.3.0 beta
 
-A physical exchange for Minecraft 1.21.1. Bring goods to the counting house, sell into adaptive demand, then spend spurs on strategic goods. The **Market Broker** shows the same live prices in a factory or home. You still travel to the exchange to trade.
+A physical exchange for Minecraft 1.21.1. Bring goods to the counting house, compete for resource budgets, then spend spurs on strategic goods. The **Market Broker** shows the same live prices in a factory or home. You still travel to the exchange to trade.
 
 ![Counting house and Market Broker rendered from the block models](docs/counter.jpg)
 
@@ -11,14 +11,13 @@ _Studio render of the shipped meshes and textures. Lighting differs in Minecraft
 1. Get the **bruzeconomy-development** artifact from a successful [master build](https://github.com/bruz-dev/BruzEconomy/actions/workflows/build.yml?query=branch%3Amaster). Extract the JAR into the server and client mods folders. Use Java 21, NeoForge 21.1.268, Create 6.0.10 and Create Numismatics 1.1.0+neoforge-mc1.21.1.
 2. Recipe exclusions are built in. When upgrading, remove the old BruzEconomy progression script from the server. Review [pack checks](docs/STATUS.md) and back up the world.
 3. In Creative, find the vendor and Market Broker in Functional Blocks. Place the vendor wherever players can interact. Break it in Creative to remove it. Test spawn and faction permissions as a guest.
-4. Open either terminal. **Sell** lists goods the exchange accepts. **Buy** lists goods it supplies. Search by name or ID and sort by name or price. Hover for the current unit price. Sell shows your eligible inventory and whether the Exchange has payable demand.
-5. At the exchange, select an icon, type a quantity, scroll or use the step buttons (Shift for 16, Ctrl for 64). Max selects available held goods or up to one purchase stack. Review the accepted count and whole-spur total before confirming. Escape returns to browsing.
+4. Open either terminal. **Sell** lists goods the exchange accepts. **Buy** lists goods it supplies. Search by name or ID and sort by name or price. Hover over an item to see reserves, competition, your supply and previous results.
+5. At the vendor, choose a quantity. **Submit** permanently hands over the goods. The estimate can fall as other players submit, or rise with new funding. At clearing, each supplier receives their fraction of the total units delivered times that item's reserve. A sole supplier can capture the entire accumulated reserve.
+6. Hover over **Withdraw** to see your claim. Click to move whole Spurs to your personal Numismatics account. Fractions carry over. Purchases debit the bank. Keep all six starter denominations at zero.
 
-The Exchange earns 10 spurs of purchasing authority per active player-hour by default. Each sector gets an equal share, then splits it among its listed resources. **Resource prices update after each sale and every 15 seconds of active play** at 20 TPS. The server prices the full quantity against recent supply and available credit. Only completed sales issue currency.
+The exchange earns 10 Spurs per active player-hour by default. It clears every 1,200 server ticks. Each group splits its budget equally between resources before optional trends. Unsupplied reserves never expire. The broker remains read-only. See [market controls](docs/ADMIN.md#market-controls) and [interval simulations](docs/SIMULATION.md).
 
-Small claims start at 16 spurs and large claims at 480. Buying exclusive goods removes spurs. If the estimated money supply grows too large for the active population, the Exchange gradually lowers its spending target. See [market controls](docs/ADMIN.md#market-controls) and [stress tests](docs/SIMULATION.md).
-
-Personal Numismatics accounts settle in spurs by default. On the exchange Sell tab or sale confirmation, toggle Bank / Inventory to receive physical coins instead. Inventory payouts use exact denominations and require room after the sold items are removed. Purchases still debit the bank. Keep all six starter denominations at zero. The exchange never reads a card or takes payment coins from the hotbar. The broker is sold under **Buy** and retains the registry ID `bruzeconomy:market_display`.
+**Upgrading** requires matching server and client versions. Resolve the previous settlement journal and back up the entire world before starting schema 7.
 
 ## Operators
 
@@ -29,7 +28,7 @@ Run `/bruzeconomy admin` (permission level 2) to manage the catalogue, exclusive
 | Command | Purpose |
 | --- | --- |
 | `bash scripts/core-test.sh` | Java 21 accounting, policy and journal tests |
-| `bash scripts/core-test.sh simulate` | Twenty 90-day economic scenarios |
+| `bash scripts/core-test.sh simulate` | Five clearing intervals on one 24-hour trace |
 | `gradle clean build` | Gradle 9.2.1 release JAR under build/libs |
 | `gradle -Psmoke runGameTestServer` | Disposable NeoForge server test |
 | `gradle -Psmoke runClient` | Disposable model and screen check, exits automatically |
