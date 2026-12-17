@@ -66,8 +66,9 @@ public final class Clearing {
         var qr=gross.add(BigInteger.valueOf(carry)).divideAndRemainder(DAY);
         earned=addExact(earned,qr[0].longValueExact());
         carry=qr[1].longValueExact();
-        // Hard parent ceilings guard against floating-point projection error. Only
-        // the shares are quantised. Every earned fraction at those shares survives.
+        // Quantise normalized weights without exceeding their parent budget.
+        // This is monetary conservation, not a price or trend constraint.
+        // Every earned fraction at those shares survives.
         long left=(long)(Math.min(1,budget.sum)*SCALE);
         for(var entry:budget.groups.entrySet()){
             long group=Math.min(left,(long)(weights.get(entry.getKey())*SCALE));

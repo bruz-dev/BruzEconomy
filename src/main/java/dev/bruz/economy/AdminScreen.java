@@ -81,9 +81,8 @@ final class AdminScreen extends Screen {
             if(key.startsWith("group.")){
                 input(18,59,94,32,"Group",draft[0],v->draft[0]=v.strip());
                 input(132,59,54,24,"Share %",draft[1],v->draft[1]=v.strip());
-            }
-            input(18,98,52,18,"Volatility",draft[3],v->draft[3]=v.strip());
-            input(82,98,48,18,"Max",draft[4],v->draft[4]=v.strip());
+            }else input(18,59,104,24,"Item weight",draft[1],v->draft[1]=v.strip());
+            input(18,98,104,18,"Volatility %",draft[3],v->draft[3]=v.strip());
         }else if(mode==Mode.PICK||mode==Mode.LIST&&tab!=3){
             entries=buildEntries();filter();
             input(26,138,86,128,"Search",query,s->{query=s;page=0;filter();});
@@ -249,15 +248,15 @@ final class AdminScreen extends Screen {
     private void editNode(String id){
         boolean group=!id.contains(":");
         key=(group?"group.":"trend.")+id;
-        var trend=panel.values().getOrDefault("trend."+id,"true,2,5").split(",");
-        draft=new String[]{id,panel.values().getOrDefault("group."+id,"0"),trend[0],trend[1],trend[2]};
+        var trend=panel.values().getOrDefault("trend."+id,Budget.DEFAULT_TREND).split(",");
+        draft=new String[]{id,panel.values().getOrDefault((group?"group.":"weight.")+id,group?"0":"1"),trend[0],trend[1]};
         mode=Mode.NODE;layout();
     }
     private void sheet(GuiGraphics g){
         button(g,10,27,20,"<",false,this::back);
         String summary=panel.values().get("assigned");
         draw(g,fit(summary,159),35,31,GOLD);
-        if(hot(33,27,163,16))hint(summary,"Rounded baseline + trend (points) = effective","Edits apply after clearing. Use Sell to add or move items.");
+        if(hot(33,27,163,16))hint(summary,"Baseline share → effective share","Edits apply after clearing. Use Sell to add or move items.");
         for(int i=0;i<5&&page*5+i<nodes.size();i++){
             String id=nodes.get(page*5+i),info=panel.values().get("share."+id);
             boolean group=!id.contains(":");
@@ -265,7 +264,7 @@ final class AdminScreen extends Screen {
             g.fill(11,y,197,y+16,hot(11,y,186,16)?0xff694232:0xff3c282a);
             draw(g,fit(group?id:"  "+id.substring(id.indexOf(':')+1),71),13,y+4,group?GOLD:CREAM);
             draw(g,fit(info.split(" • ")[0],109),86,y+4,CREAM);
-            if(hot(11,y,186,16))hint(id,info.replace(" • ","  "),group?"Edit group":"Equal baseline • edit trend");
+            if(hot(11,y,186,16))hint(id,info.replace(" • ","  "),group?"Edit group":"Edit item weight and trend");
             hits.add(new Hit(11,y,186,16,()->editNode(id)));
         }
         button(g,11,134,61,"+ Group",true,()->editNode(""));
@@ -279,13 +278,13 @@ final class AdminScreen extends Screen {
         button(g,10,27,20,"<",false,this::budget);
         draw(g,fit(group?"Group name / share %":draft[0],155),36,31,GOLD);
         if(group){inset(g,14,55,104);inset(g,128,55,63);}
-        else center(g,fit(panel.values().get("share."+draft[0]).split(" • ")[0]+" local",177),104,58,CREAM);
-        draw(g,"Vol. pp",16,80,MUTED);draw(g,"Max pp",80,80,MUTED);
-        inset(g,14,94,60);inset(g,78,94,56);
+        else{inset(g,14,55,115);draw(g,"Weight",135,58,MUTED);}
+        draw(g,"Trend volatility %",16,80,MUTED);
+        inset(g,14,94,115);
         boolean on=Boolean.parseBoolean(draft[2]);
         button(g,137,94,56,on?"On":"Off",on,()->draft[2]=Boolean.toString(!on));
         if(group&&key.length()>6)button(g,11,134,60,"Remove",false,()->send(key,""));
-        button(g,84,134,111,"Queue change",true,()->send(key,group?String.join(",",draft):String.join(",",draft[2],draft[3],draft[4])));
+        button(g,84,134,111,"Queue change",true,()->send(key,group?String.join(",",draft):String.join(",",draft[1],draft[2],draft[3])));
     }
     private int point(int i){return 19+(int)Math.round(168*Math.log(Budget.hours(i))/Math.log(2160));}
     private void adjust(double y){weights[drag]=Math.clamp(Math.round((88-y)*100/42),0,100);}

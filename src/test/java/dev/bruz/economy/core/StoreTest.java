@@ -90,9 +90,51 @@ public final class StoreTest {
         if(store.market.ledger.claim(player)!=2290122||store.market.ledger.window()!=3||
             store.market.ledger.earned()!=166666)throw new AssertionError("duplicate or mispriced window");
     }
+    static void schemaSeven(Path root)throws Exception{
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("economy.properties"),"""
+            experimentalTrading=true
+            baseline=0
+            dailyCap=240
+            group.ore=100
+            trends=true
+            trend.ore=true,3,1
+            good.test\\:ore=VENDOR_BUYS,ore
+            """);
+        var store=MarketStore.open(root,x->true);
+        for(int i=0;i<240;i++)store.market.tickQuarter(15);
+        UUID player=new UUID(0,19);
+        var m=store.market;
+        m.submit(player,m.quote("test:ore",1));m.tickMinute(0);
+        m.tickQuarter(15);
+        m.submit(player,m.quote("test:ore",2));
+        long reserve=m.budget(),claim=m.ledger.claim(player);
+        long window=m.ledger.window();
+        store.save();
+        Path snapshot=root.resolve("market.bin");
+        byte[] old=Files.readAllBytes(snapshot);
+        java.nio.ByteBuffer.wrap(old).putInt(7);Files.write(snapshot,old);
+        Files.writeString(root.resolve("pending.log"),"PREPARED");
+        try{MarketStore.open(root,x->true);throw new AssertionError("pending schema 7 upgrade");}
+        catch(java.io.IOException expected){}
+        Files.delete(root.resolve("pending.log"));
+        store=MarketStore.open(root,x->true);m=store.market;
+        if(!Arrays.equals(old,Files.readAllBytes(root.resolve("pre-weighted-budget.bin")))||
+            java.nio.ByteBuffer.wrap(Files.readAllBytes(snapshot)).getInt()!=8||
+            m.budget()!=reserve||m.ledger.claim(player)!=claim||m.ledger.window()!=window||
+            m.ledger.total("test:ore")!=2)
+            throw new AssertionError("schema 7 balances or orders lost");
+        if(!store.draft.trendSetting("ore").equals("true,3.0"))
+            throw new AssertionError("legacy trend import");
+        store=MarketStore.open(root,x->true);
+        store.market.tickMinute(0);
+        if(store.market.ledger.claim(player)!=claim+reserve)
+            throw new AssertionError("schema 7 settlement");
+    }
     public static void main(String[] args)throws Exception{
         Path root=Files.createTempDirectory("bruz-test-");
         try{
+            schemaSeven(root.resolve("seven"));
             schemaSix(root.resolve("six"));
             upgrade(root.resolve("old"));
             var s=MarketStore.open(root,id->true);if(!s.canTrade()||s.quarantined())throw new AssertionError("fresh world readiness");

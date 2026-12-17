@@ -63,20 +63,27 @@ public final class CoreTest {
         var m=new Market(Market.DEFAULT,goods,0,42);
         Properties p=new Properties();
         p.setProperty("group.ore","80");p.setProperty("group.food","40");
-        p.setProperty("trends","true");p.setProperty("trend.ore","true,3,1");
+        p.setProperty("trends","true");p.setProperty("trend.ore","true,100");
+        p.setProperty("weight."+ORE,"3");
+        p.setProperty("trend."+ORE,"false,50");
         p.setProperty("curve","1,0,0,0,0,0,0");
         m.configure(new Budget(p,goods,240));
-        double mean=0;
+        close(m.shares().get(ORE),.75);
+        var demand=m.policyBudget();
+        var high=demand.effective(Map.of("ore",new double[]{10,0,0,0,0,0,0}));
+        var low=demand.effective(Map.of("ore",new double[]{-10,0,0,0,0,0,0}));
+        check(high.get("ore")>.999&&low.get("ore")<.001);
+        boolean moved=false;
         for(int i=0;i<24000;i++){
             m.tickQuarter(i%15);
             var s=m.shares();
             close(s.get("ore")+s.get("food"),1);
             close(s.get(ORE)+s.get("test:silver"),1);
-            double d=s.get("ore")-2d/3;
-            check(Math.abs(d)<.01000001);mean+=d;
+            check(s.get("ore")>=0&&s.get("food")>=0);
+            moved|=Math.abs(s.get("ore")-2d/3)>.05;
             conservation(m);
         }
-        check(Math.abs(mean/24000)<.005);
+        check(moved);
         var clone=m.copy();
         m.tickMinute(1);clone.tickMinute(1);
         check(Arrays.equals(save(m),save(clone)));
@@ -86,6 +93,15 @@ public final class CoreTest {
         long before=m.ledger.allocated();
         m.tickMinute(60);
         check(m.ledger.allocated()-before==6000000);
+        // Zero weights stop new funding without erasing accumulated reserves.
+        p.setProperty("weight."+ORE,"0");
+        var zero=new Budget(p,goods,240);
+        close(zero.effective(Map.of()).get(ORE),0);
+        close(zero.effective(Map.of()).get("test:silver"),1);
+        p.setProperty("weight.test:silver","0");
+        var empty=new Budget(p,goods,240);
+        close(empty.effective(Map.of()).get("test:silver"),0);
+        p.remove("weight."+ORE);p.remove("weight.test:silver");
         long reserve=m.ledger.reserve(ORE);
         submit(m,ALICE,1);
         m=m.reconfigure(Market.DEFAULT,List.of(),new Budget(p,List.of(),240));
@@ -122,7 +138,27 @@ public final class CoreTest {
         m.tickMinute(60);
         check(m.ledger.earned()==10000000&&m.ledger.allocated()==3000000);
     }
+    static void extremePrices()throws Exception{
+        var goods=List.of(Market.resource(ORE,"ore"));
+        var m=new Market(Market.DEFAULT,goods,0,11);
+        for(int i=0;i<240;i++)m.tickQuarter(1500000);
+        long reserve=m.ledger.reserve(ORE);
+        check(reserve==1_000_000_000_000L);
+        close(m.referencePrice(ORE),1_000_000);
+        submit(m,ALICE,1);m.tickMinute(0);
+        check(m.ledger.claim(ALICE)==reserve);
+        close(m.ledger.price(ORE),1_000_000);
+        m.tickQuarter(1);
+        long tiny=m.ledger.reserve(ORE);
+        submit(m,ALICE,4096);
+        for(int i=0;i<100;i++)submit(m,BOB,4096);
+        m.tickMinute(0);
+        check(m.ledger.price(ORE)<.000001&&m.ledger.price(ORE)>0);
+        check(m.ledger.claim(ALICE)-reserve<=tiny);
+        conservation(m);
+    }
     public static void main(String[] args)throws Exception{
+        extremePrices();
         horizons();
         clearing();trends();
         var policy=new Market.Policy(1440,120,12,15,.35,0);

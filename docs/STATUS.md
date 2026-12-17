@@ -4,7 +4,7 @@
 
 The [build workflow](../.github/workflows/build.yml) runs the engine and storage tests and packages a clean JAR before compiling isolated smoke sources. Use artifacts from green runs.
 
-- The [simulation](SIMULATION.md) uses synthetic orders. Core tests check proportional clearing, order splitting, exact funding, trend bounds, claim conversion and deterministic restart. Storage tests exercise reload, checkpoint, pending settlement quarantine and backups.
+- The [simulation](SIMULATION.md) uses synthetic orders. Core tests check proportional clearing, order splitting, exact funding, uncapped multiplicative trends, weighted allocation, price extremes, schema 7 migration, claim conversion and deterministic restart. Storage tests exercise reload, checkpoint, pending settlement quarantine and backups.
 - The dedicated NeoForge test uses actual block item placement, Creative and survival callbacks, direct chunk writes, the Numismatics adapter and settlement service. It checks replay, delivery, overdraft, full inventory, distance and broker isolation. It bypasses network transport.
 - The client test checks model loading and renders screen previews with synthetic quotes and real icons. It does not exercise live multiplayer input, pack overlays or sound. Test with the actual pack before opening a competitive world.
 

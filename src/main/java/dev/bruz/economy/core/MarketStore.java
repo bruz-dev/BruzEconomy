@@ -110,6 +110,13 @@ public final class MarketStore {
             int schema;
             try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){schema=in.readInt();}
             try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(s)))){m=Market.read(in,policy,goods,draft);if(in.read()!=-1)throw new IOException("trailing state bytes");}
+            if(schema==7){
+                if(Files.exists(root.resolve("pending.log"))&&Files.size(root.resolve("pending.log"))>0)
+                    throw new IOException("Resolve pending journal with previous release before upgrading");
+                Path backup=root.resolve("pre-weighted-budget.bin");
+                if(!Files.exists(backup))atomic(backup,out->Files.copy(s,out));
+                upgraded=true;
+            }
             if(schema<7){
                 if(Files.exists(root.resolve("pending.log"))&&Files.size(root.resolve("pending.log"))>0)
                     throw new IOException("Resolve pending journal with previous release before upgrading");
@@ -201,12 +208,10 @@ public final class MarketStore {
             baseline=0
             dailyCap=240
             memoryMinutes=120
-            populationMinutes=15
-            reserveHours=12
             sinkResponse=0.35
-            stockHours=72
             # dailyCap is global spurs per 24 active player-hours.
-            # VENDOR_BUYS,sector (proportional clearing)
+            # VENDOR_BUYS,sector (proportional clearing); optional weight.<id>=1
+            # group.<name>=percentage; trend.<node>=enabled,logVolatilityPercent
             # VENDOR_SELLS,sector,initial,min,max,minutesPerUnit,depth,chunkEquivalent
             """);
         for(var g:Market.defaults())b.append("good.").append(g.id().replace(":","\\:")).append('=').append(g.sell()?"VENDOR_BUYS,"+g.sector():row(g)).append('\n');

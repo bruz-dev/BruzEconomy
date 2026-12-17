@@ -15,9 +15,9 @@ _Studio render of the shipped meshes and textures. Lighting differs in Minecraft
 5. At the vendor, choose a quantity. **Submit** permanently hands over the goods. The estimate can fall as other players submit, or rise with new funding. At clearing, each supplier receives their fraction of the total units delivered times that item's reserve. A sole supplier can capture the entire accumulated reserve.
 6. Hover over **Withdraw** to see your claim. Click to move whole Spurs to your personal Numismatics account. Fractions carry over. Purchases debit the bank. Keep all six starter denominations at zero.
 
-The exchange earns 10 Spurs per active player-hour by default. It clears every 1,200 server ticks. Each group splits its budget equally between resources before optional trends. Unsupplied reserves never expire. The broker remains read-only. See [market controls](docs/ADMIN.md#market-controls) and [interval simulations](docs/SIMULATION.md).
+The exchange earns 10 Spurs per active player-hour by default. It clears every 1,200 server ticks. Each group splits its budget by resource weights (equal by default) multiplied by optional demand trends. Resource prices are derived from accumulated budget divided by delivered units, without floors or ceilings. Unsupplied reserves never expire. The broker remains read-only. See [market controls](docs/ADMIN.md#market-controls) and [interval simulations](docs/SIMULATION.md).
 
-**Upgrading** requires matching server and client versions. Resolve the previous settlement journal and back up the entire world before starting schema 7.
+**Upgrading** requires matching server and client versions. Resolve the previous settlement journal and back up the entire world before starting schema 8. The upgrade preserves reserves, submissions, claims and trend state; schema 7 snapshots are backed up as pre-weighted-budget.bin.
 
 ## Operators
 

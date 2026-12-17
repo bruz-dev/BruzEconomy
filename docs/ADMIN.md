@@ -59,7 +59,7 @@ The vendor buys resources and sells exclusives. Exclusive rows give sector, init
 
 The server samples once per second. Movement or block interaction within 60 seconds counts. Creative, spectator, dead and fake players are excluded. The heuristic cannot prove human presence. Every 300 server ticks, measured player-seconds fund reserves. Offline time adds nothing. Online empty periods advance the clock. The countdown uses nominal server seconds, which can take longer under lag.
 
-Use **Policy → Budget groups** to inspect the next allocation. Group rows show normalized baseline plus trend in percentage points. Hover for the hourly amount or item details. Click a group to set its name, share, volatility and maximum deviation. Move its listings and tags first to delete it. Click an item to change its trend. Use **Sell** to add, remove or move resources by sector name. The trading pause takes effect immediately. Budget, interval and catalogue changes wait for the current window to settle. Reopening the desk shows the latest queued settings.
+Use **Policy → Budget groups** to inspect the next allocation. Group rows show baseline and trend-adjusted shares. Hover for the hourly amount or item details. Click a group to set its name, share and trend volatility. Move its listings and tags first to delete it. Click an item to change its weight and trend volatility. Use **Sell** to add, remove or move resources by sector name. The trading pause takes effect immediately. Budget, interval and catalogue changes wait for the current window to settle. Reopening the desk shows the latest queued settings.
 
 ```properties
 hourlyRate=10
@@ -69,18 +69,21 @@ group.agriculture=25
 group.components=45
 trends=true
 curve=0,8,25,55,100,75,30
-trend.metals=true,2,5
-trend.minecraft\:iron_ingot=false,2,5
+trend.metals=true,50
+weight.minecraft\:iron_ingot=3
+trend.minecraft\:iron_ingot=false,50
 ```
 
 - Without hourlyRate, dailyCap divided by 24 applies. Hourly rates accept six decimal places. Use multiples of 15 seconds from 15 through 3600.
 - Without explicit group keys, sectors split equally. Once explicit, unspecified groups get zero. Empty groups and unassigned percentages leave funding unused. Totals over 100% scale proportionally. Existing reserves follow item IDs across moves and removals.
-- Global trends default off. Node settings give enabled, volatility and maximum deviation in percentage points. The seven curve weights span 1h, 6h, 1d, 3d, 7d, 30d and 90d. Drag points vertically on the log-time graph. The preview uses a separate seed. Disabled nodes retain their stochastic state.
+- Resources have relative admin weights (default 1). A weight of 0 stops new allocation but retains accrued reserves. All-zero resource groups leave their budget unused. An item weight of 3 has three times the baseline demand of an item with weight 1 in the same group.
+- Global trends default off. Node settings are enabled, log-volatility percent (default true,50). The effective weight is admin weight times exp(volatility/100 × trend signal); weights normalize within each group and across groups to conserve their assigned budget. No deviation limits, price caps or price feedback apply. The seven curve weights span 1h, 6h, 1d, 3d, 7d, 30d and 90d. Drag points vertically on the log-time graph. Disabled nodes retain their stochastic state.
+- Old three-field trend rows remain readable: enabled,volatility,maximum. Nonzero maximum values are ignored; zero maximum remains disabled. Existing volatility numbers now describe log-weight volatility instead of percentage points. Editing a node writes the new format. Schema 7 upgrades retain all balances, outstanding submissions and pending settings; pre-weighted-budget.bin preserves the previous snapshot.
 - Exclusive purchases consume bank currency and raise the shop price along a capped exponential curve. memoryMinutes and sinkResponse regulate shop replenishment. Legacy populationMinutes, reserveHours and stockHours have no economic effect.
 
 ### Clearing and claims
 
-For each resource, the exchange credits each UUID the floor of reserve microspurs times that player's units divided by all units. It retains rounding dust and unsupplied funds. One Spur equals 1,000,000 microspurs. Clearing issues the claim once, including for offline players. The stock estimate includes claims and displays whole units. A withdrawal transfers up to available standard bank capacity. A failed precheck leaves the claim intact.
+There is no independent resource price: the clearing price is the accumulated reserve divided by total delivered units. A single supplier can capture the entire reserve; arbitrarily large supply can drive the price towards zero. For each resource, the exchange credits each UUID the floor of reserve microspurs times that player's units divided by all units. It retains rounding dust and unsupplied funds. One Spur equals 1,000,000 microspurs. Clearing issues the claim once, including for offline players. The stock estimate includes claims and displays whole units. A withdrawal transfers up to available standard bank capacity. A failed precheck leaves the claim intact.
 
 ## Settlement recovery
 

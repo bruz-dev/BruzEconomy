@@ -73,9 +73,10 @@ final class Admin {
         for(String node:budget.nodes()){
             boolean group=!node.contains(":");
             if(group)values.put("group."+node,Double.toString(100*budget.configured(node)));
-            values.put("trend."+node,props.getProperty("trend."+node,"true,2,5"));
+            if(!group)values.put("weight."+node,Double.toString(budget.configured(node)));
+            values.put("trend."+node,budget.trendSetting(node));
             double base=budget.baseline(node),effective=projected.get(node);
-            String info=String.format(Locale.ROOT,"%.2f %+.2f = %.2f%%",base*100,(effective-base)*100,effective*100);
+            String info=String.format(Locale.ROOT,"%.2f%% → %.2f%%",base*100,effective*100);
             if(group)info+=String.format(Locale.ROOT," • %.4f/h",effective*budget.daily/24/Market.UNIT);
             else{
                 var ledger=store.market.ledger;
@@ -161,7 +162,12 @@ final class Admin {
                     String old=key.substring(6);
                     if(key.startsWith("trend.")){
                         if(!store.draft.nodes().contains(old))throw new IllegalArgumentException("Unknown node");
-                        props.setProperty(key,value);
+                        String[] fields=value.split(",",-1);
+                        if(old.contains(":")){
+                            if(fields.length!=3)throw new IllegalArgumentException("Use weight,enabled,volatility");
+                            props.setProperty("weight."+old,fields[0]);
+                            props.setProperty(key,String.join(",",fields[1],fields[2]));
+                        }else throw new IllegalArgumentException("Edit the group directly");
                     }else{
                         // Materialise implicit equal groups before the first explicit edit.
                         for(String node:store.draft.nodes())if(!node.contains(":"))
@@ -175,17 +181,21 @@ final class Admin {
                                 throw new IllegalArgumentException("Move items and tags first");
                             props.remove(key);props.remove("trend."+old);
                         }else{
-                            if(fields.length!=5)throw new IllegalArgumentException("Invalid group fields");
+                            if(fields.length!=4)throw new IllegalArgumentException("Invalid group fields");
                             String name=fields[0].strip().toLowerCase(Locale.ROOT);
                             if(!name.equals(old)&&props.containsKey("group."+name))throw new IllegalArgumentException("Duplicate group");
                             if(!old.isEmpty()&&!old.equals(name)){
                                 for(String k:props.stringPropertyNames())if((k.startsWith("good.")||k.startsWith("tag."))&&
                                     props.getProperty(k).startsWith("VENDOR_BUYS,")&&props.getProperty(k).split(",")[1].equalsIgnoreCase(old))
-                                    props.setProperty(k,"VENDOR_BUYS,"+name);
+                                    {
+                                        String row=props.getProperty(k);
+                                        String[] columns=row.split(",",-1);columns[1]=name;
+                                        props.setProperty(k,String.join(",",columns));
+                                    }
                                 props.remove(key);props.remove("trend."+old);
                             }
                             props.setProperty("group."+name,fields[1]);
-                            props.setProperty("trend."+name,String.join(",",fields[2],fields[3],fields[4]));
+                            props.setProperty("trend."+name,String.join(",",fields[2],fields[3]));
                         }
                     }
                 }else if(POLICY.contains(key)){
