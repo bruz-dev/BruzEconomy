@@ -22,9 +22,9 @@ The commodity catalogue starts with 32 primary procurement commodities, 70 TaCZ 
 ## ComputerCraft
 
 Optional CC: Tweaked integration lets adjacent computers and wired networks read live market
-data from either terminal. The exchange also supports consent-based, short-lived player
-sessions for quotes, personal accounts, orders and withdrawals; the Market Broker remains
-read-only. See the [Lua API, pairing instructions and example programs](docs/COMPUTERCRAFT.md).
+data from either terminal. Private, rotatable exchange keys authorize online players
+to access accounts, prepare orders and withdraw claims; the Market Broker remains
+read-only. See the [Lua API, exchange-key instructions and example programs](docs/COMPUTERCRAFT.md).
 
 ## Operators
 

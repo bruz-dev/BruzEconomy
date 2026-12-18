@@ -1,6 +1,7 @@
 package dev.bruz.economy;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.logging.LogUtils;
 import dev.bruz.economy.core.*;
 import net.minecraft.commands.*;
@@ -186,13 +187,19 @@ public final class BruzEconomy {
     private interface CommandWork {int run() throws Exception;}
     private static int admin(CommandSourceStack source,CommandWork work){try{return work.run();}catch(Exception e){source.sendFailure(Component.literal("Economy: "+e.getMessage()));return 0;}}
     private static void tell(CommandSourceStack s,String message){s.sendSuccess(()->Component.literal(message),false);}
+    private static LiteralArgumentBuilder<CommandSourceStack> adminLiteral(String name){
+        return Commands.literal(name).requires(source->source.hasPermission(2));
+    }
     private void commands(RegisterCommandsEvent e){
         CommandDispatcher<CommandSourceStack> d=e.getDispatcher();
-        if(ModList.get().isLoaded("computercraft"))ComputerCraftCompat.commands(d);
-        d.register(Commands.literal("bruzeconomy").requires(s->s.hasPermission(2))
-            .then(Commands.literal("admin").executes(c->admin(c.getSource(),()->{Admin.open(c.getSource().getPlayerOrException(),"");return 1;})))
-            .then(Commands.literal("status").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");var m=store.market;tell(c.getSource(),"Estimated stock "+m.money()+" | issued "+m.issued()+" | burned "+m.burned()+" | procurement reserve "+m.budget()/(double)Market.UNIT+" | outstanding claims "+m.ledger.outstanding()/(double)Market.UNIT+" | active player-hours "+String.format(Locale.ROOT,"%.2f",m.playerHours())+" | window "+m.ledger.window()+" | experimental="+store.config.experimentalTrading()+" | quarantined="+store.quarantined()+" | bank API="+bankReady);return 1;})))
-            .then(Commands.literal("reload").executes(c->admin(c.getSource(),()->{
+        boolean cc=ModList.get().isLoaded("computercraft");
+        var root=Commands.literal("bruzeconomy").requires(s->s.hasPermission(2)||
+            cc&&s.getEntity() instanceof ServerPlayer p&&!(p instanceof FakePlayer));
+        if(cc)root.then(ComputerCraftCompat.commands());
+        root
+            .then(adminLiteral("admin").executes(c->admin(c.getSource(),()->{Admin.open(c.getSource().getPlayerOrException(),"");return 1;})))
+            .then(adminLiteral("status").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");var m=store.market;tell(c.getSource(),"Estimated stock "+m.money()+" | issued "+m.issued()+" | burned "+m.burned()+" | procurement reserve "+m.budget()/(double)Market.UNIT+" | outstanding claims "+m.ledger.outstanding()/(double)Market.UNIT+" | active player-hours "+String.format(Locale.ROOT,"%.2f",m.playerHours())+" | window "+m.ledger.window()+" | experimental="+store.config.experimentalTrading()+" | quarantined="+store.quarantined()+" | bank API="+bankReady);return 1;})))
+            .then(adminLiteral("reload").executes(c->admin(c.getSource(),()->{
                 Catalogue next=new Catalogue();
                 store=store.reload(next::resolve,Catalogue::tag);
                 Admin.invalidate();
@@ -203,7 +210,7 @@ public final class BruzEconomy {
                 LOG.info("{} reloaded exchange policy",c.getSource().getTextName());
                 tell(c.getSource(),"Changes queued for next clearing. "+store.config.goods().size()+" goods");return 1;
             })))
-            .then(Commands.literal("catalogue_defaults").then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->{
+            .then(adminLiteral("catalogue_defaults").then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->{
                 if(store==null)throw new IllegalStateException("Market unavailable");
                 var props=store.settings();
                 int added=DefaultCatalogue.addMissing(props,store.config.goods());
@@ -218,7 +225,7 @@ public final class BruzEconomy {
                 LOG.info("{} imported default catalogue listings",c.getSource().getTextName());
                 return 1;
             }))))
-            .then(Commands.literal("commodity_profile").executes(c->admin(c.getSource(),()->{
+            .then(adminLiteral("commodity_profile").executes(c->admin(c.getSource(),()->{
                 tell(c.getSource(),"This replaces ALL procurement listings, tags, category shares, weights and node trends with the commodity demand profile. Shop prices, real-player funding rate, balances and claims are retained. Back up your world, then run /bruzeconomy commodity_profile confirm.");
                 return 1;
             })).then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->{
@@ -241,7 +248,7 @@ public final class BruzEconomy {
                 LOG.info("{} applied the commodity demand profile",c.getSource().getTextName());
                 return 1;
             }))))
-            .then(Commands.literal("recipe_defaults").then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->{
+            .then(adminLiteral("recipe_defaults").then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->{
                 if(store==null||store.quarantined())throw new IllegalStateException("Market unavailable or quarantined");
                 RecipeRules.addDefaults(server,ok->{
                     Admin.invalidate();
@@ -250,7 +257,7 @@ public final class BruzEconomy {
                 });
                 return 1;
             }))))
-            .then(Commands.literal("market").executes(c->admin(c.getSource(),()->{
+            .then(adminLiteral("market").executes(c->admin(c.getSource(),()->{
                 var m=store.market;
                 tell(c.getSource(),"Window "+m.ledger.window()+" | ticks remaining "+m.remaining());
                 var ledger=m.ledger;
@@ -262,7 +269,7 @@ public final class BruzEconomy {
                     String.format(Locale.ROOT,"%s %.0f spurs/unit (fixed) | %d purchased",v.id(),v.marginal(),v.volume()));
                 return 1;
             })))
-            .then(Commands.literal("stock").then(Commands.argument("amount",LongArgumentType.longArg(0,Market.MAX_STOCK))
+            .then(adminLiteral("stock").then(Commands.argument("amount",LongArgumentType.longArg(0,Market.MAX_STOCK))
                 .then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->{
                     long amount=LongArgumentType.getLong(c,"amount");
                     store.backup();
@@ -270,10 +277,11 @@ public final class BruzEconomy {
                     store.market.reconcile(amount);store.save();
                     tell(c.getSource(),"Stock estimate updated. Bank balances unchanged.");return 1;
                 })))))
-            .then(Commands.literal("backup").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");store.backup();tell(c.getSource(),"Market snapshot backup written; not a bank/world backup");return 1;})))
-            .then(Commands.literal("audit").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");tell(c.getSource(),"Estimated money: "+store.market.money()+"; observed standard bank balances (lower bound, no cash): "+BankAdapter.observed());return 1;})))
-            .then(Commands.literal("checkpoint").then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->checkpoint(c.getSource(),false)))))
-            .then(Commands.literal("reconcile").then(Commands.literal("reviewed_and_confirm").executes(c->admin(c.getSource(),()->checkpoint(c.getSource(),true))))));
+            .then(adminLiteral("backup").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");store.backup();tell(c.getSource(),"Market snapshot backup written; not a bank/world backup");return 1;})))
+            .then(adminLiteral("audit").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");tell(c.getSource(),"Estimated money: "+store.market.money()+"; observed standard bank balances (lower bound, no cash): "+BankAdapter.observed());return 1;})))
+            .then(adminLiteral("checkpoint").then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->checkpoint(c.getSource(),false)))))
+            .then(adminLiteral("reconcile").then(Commands.literal("reviewed_and_confirm").executes(c->admin(c.getSource(),()->checkpoint(c.getSource(),true)))));
+        d.register(root);
     }
     private static int checkpoint(CommandSourceStack source,boolean manual)throws IOException{
         if(store==null)throw new IllegalStateException("Market unavailable");

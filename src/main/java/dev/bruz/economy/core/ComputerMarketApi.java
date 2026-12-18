@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Detached Lua-compatible market snapshots. No player identities or mutable market objects escape. */
 public final class ComputerMarketApi {
-    public static final int VERSION=1;
+    public static final int VERSION=2;
     private ComputerMarketApi(){}
     public static String side(Market.Direction direction){
         return direction==Market.Direction.VENDOR_BUYS?"sell":"buy";

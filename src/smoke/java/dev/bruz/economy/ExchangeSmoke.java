@@ -146,7 +146,7 @@ public final class ExchangeSmoke {
         inv.setItem(1,ItemStack.EMPTY);
         level.setBlockAndUpdate(pos.east(),BruzEconomy.DISPLAY.get().defaultBlockState());
         if(net.neoforged.fml.ModList.get().isLoaded("computercraft"))
-            ComputerCraftSmoke.check(test,level,pos,pos.east());
+            ComputerCraftSmoke.check(test,level,pos,pos.east(),p);
         var display=new TerminalMenu.Display(2,inv,p,level,pos.east());
         p.containerMenu=display;
         test.assertTrue(display.stillValid(p) && display.slots.size()==36 && display.slots.stream().noneMatch(slot->slot.isActive()||slot.mayPickup(p)||slot.mayPlace(new ItemStack(Items.STONE))),"read-only display");

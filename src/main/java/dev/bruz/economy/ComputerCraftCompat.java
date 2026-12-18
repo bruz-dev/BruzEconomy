@@ -1,7 +1,6 @@
 package dev.bruz.economy;
 
-import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dan200.computercraft.api.lua.LuaException;
 import dan200.computercraft.api.lua.LuaFunction;
 import dan200.computercraft.api.peripheral.IComputerAccess;
@@ -10,14 +9,19 @@ import dan200.computercraft.api.peripheral.PeripheralCapability;
 import dev.bruz.economy.core.*;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,9 +29,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Optional CC:T bridge; nothing in this class is loaded on a server without ComputerCraft. */
 public final class ComputerCraftCompat {
     private ComputerCraftCompat(){}
-    // Grants are main-thread only. The per-attachment liveness flag is also used by CC's detach callback.
-    private static final Map<UUID,Grant> grants=new HashMap<>();
-    private static final Map<Attachment,Grant> sessions=new IdentityHashMap<>();
+    // Session keys are main-thread only. Attachments are used for liveness and public events, never identity.
+    private static final ComputerSessionKeys<ServerPlayer> keys=new ComputerSessionKeys<>();
     private static final Set<Attachment> watchers=ConcurrentHashMap.newKeySet();
 
     private static final class Attachment {
@@ -36,41 +39,18 @@ public final class ComputerCraftCompat {
         volatile boolean live=true;
         Attachment(Terminal terminal,IComputerAccess computer){this.terminal=terminal;this.computer=computer;}
     }
-    private static final class Grant {
-        final UUID owner;
-        final ServerLevel level;
-        final BlockPos pos;
-        final MarketStore store;
-        final ComputerOrderTicket order=new ComputerOrderTicket();
-        final ComputerPairing pairing;
-        Attachment attachment;
-        TerminalMenu.Vendor menu;
-        Grant(ServerPlayer player,BlockPos pos,int computerId){
-            owner=player.getUUID();level=player.serverLevel();this.pos=pos.immutable();
-            store=BruzEconomy.store;pairing=new ComputerPairing(computerId,now());
-        }
-        ServerPlayer player(){return level.getServer().getPlayerList().getPlayer(owner);}
-        boolean valid(){
-            ServerPlayer p=player();
-            if(pairing.remaining(now())==0||store!=BruzEconomy.store||p==null||
-                !BruzEconomy.valid(p,level,pos,true)||!BruzEconomy.trading(p))return false;
-            return attachment==null||attachment.live&&pairing.authorized(attachment,now())&&p.containerMenu==menu&&menu.stillValid(p)&&menu.getCarried().isEmpty();
-        }
-    }
     private static int now(){return BruzEconomy.server.getTickCount();}
-    private static void revoke(Grant g){
-        grants.remove(g.owner,g);
-        if(g.attachment!=null)sessions.remove(g.attachment,g);
-        g.order.clear();g.pairing.revoke();
+    private static boolean online(ServerPlayer p){
+        return BruzEconomy.server!=null&&!(p instanceof FakePlayer)&&
+            BruzEconomy.server.getPlayerList().getPlayer(p.getUUID())==p;
     }
-    static void clear(){grants.clear();sessions.clear();watchers.clear();}
+    static void clear(){keys.clear();watchers.clear();}
     static void tick(){
         if(BruzEconomy.server==null||now()%20!=0)return;
-        for(Grant g:List.copyOf(grants.values()))try{
-            if(!g.valid())revoke(g);
-        }catch(RuntimeException|LinkageError e){
-            revoke(g);BruzEconomy.LOG.warn("Revoked invalid ComputerCraft session",e);
-        }
+        keys.retain(ComputerCraftCompat::online);
+    }
+    private static void loggedOut(PlayerEvent.PlayerLoggedOutEvent event){
+        if(event.getEntity() instanceof ServerPlayer p)keys.revoke(p.getUUID());
     }
     static void cleared(){
         // A wired network can have numerous consumers; only opt-in attachments receive events.
@@ -82,36 +62,42 @@ public final class ComputerCraftCompat {
             }catch(RuntimeException|LinkageError detached){watchers.remove(a);}
         }
     }
-    static void register(IEventBus bus){bus.addListener(ComputerCraftCompat::capabilities);}
+    static void register(IEventBus bus){
+        bus.addListener(ComputerCraftCompat::capabilities);
+        NeoForge.EVENT_BUS.addListener(ComputerCraftCompat::loggedOut);
+    }
     private static void capabilities(RegisterCapabilitiesEvent event){
         event.registerBlock(PeripheralCapability.get(),(level,pos,state,be,side)->
             level instanceof ServerLevel serverLevel?new Exchange(serverLevel,pos):null,BruzEconomy.VENDOR.get());
         event.registerBlock(PeripheralCapability.get(),(level,pos,state,be,side)->
             level instanceof ServerLevel serverLevel?new Broker(serverLevel,pos):null,BruzEconomy.DISPLAY.get());
     }
-    static void commands(CommandDispatcher<CommandSourceStack> dispatcher){
-        dispatcher.register(Commands.literal("bruzeconomy_cc")
-            .then(Commands.literal("link").then(Commands.argument("vendor",BlockPosArgument.blockPos())
-                .then(Commands.argument("computer",IntegerArgumentType.integer(0)).executes(ctx->{
-                    ServerPlayer p=ctx.getSource().getPlayerOrException();
-                    BlockPos pos=BlockPosArgument.getLoadedBlockPos(ctx,"vendor");
-                    if(!BruzEconomy.valid(p,p.serverLevel(),pos,true)||!BruzEconomy.trading(p)){
-                        ctx.getSource().sendFailure(Component.literal("Use a trading-enabled exchange within six blocks."));
-                        return 0;
-                    }
-                    Grant old=grants.get(p.getUUID());if(old!=null)revoke(old);
-                    Grant g=new Grant(p,pos,IntegerArgumentType.getInteger(ctx,"computer"));
-                    grants.put(g.owner,g);
-                    p.sendSystemMessage(Component.literal("Private ComputerCraft pairing code: "+g.pairing.code()));
-                    p.sendSystemMessage(Component.literal("Expires in 60 seconds. Enter it ONLY on the trusted computer, then open this exchange. Linking gives it access to your bank and inventory while the vendor is open. /bruzeconomy_cc revoke cancels access."));
-                    return 1;
-                }))))
+    static Component keyMessage(String key){
+        return Component.literal("Your new exchange key (click to copy): ")
+            .append(Component.literal(key).withStyle(style->style.withColor(ChatFormatting.AQUA)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD,key))
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,Component.literal("Copy exchange key")))));
+    }
+    static LiteralArgumentBuilder<CommandSourceStack> commands(){
+        return Commands.literal("cc")
+            .requires(source->source.getEntity() instanceof ServerPlayer p&&!(p instanceof FakePlayer))
+            .executes(ctx->{
+                ServerPlayer p=ctx.getSource().getPlayerOrException();
+                if(!online(p)){
+                    ctx.getSource().sendFailure(Component.literal("Only a logged-in player can issue an exchange key."));
+                    return 0;
+                }
+                String key=keys.issue(p.getUUID(),p);
+                p.sendSystemMessage(keyMessage(key));
+                p.sendSystemMessage(Component.literal("Previous keys and pending orders are invalid. Keep this key private; it grants access to your account while you are online. Use /bruzeconomy cc revoke to terminate it."));
+                return 1;
+            })
             .then(Commands.literal("revoke").executes(ctx->{
                 ServerPlayer p=ctx.getSource().getPlayerOrException();
-                Grant g=grants.get(p.getUUID());if(g!=null)revoke(g);
-                p.sendSystemMessage(Component.literal("ComputerCraft exchange access revoked."));
+                keys.revoke(p.getUUID());
+                p.sendSystemMessage(Component.literal("ComputerCraft exchange key revoked."));
                 return 1;
-            })));
+            }));
     }
 
     /** Both blocks expose the same public, non-player-specific market data. All world reads run on the server thread. */
@@ -229,63 +215,50 @@ public final class ComputerCraftCompat {
     }
     public static final class Exchange extends Terminal {
         Exchange(ServerLevel level,BlockPos pos){super(level,pos,true);}
-        private Grant session(IComputerAccess computer)throws LuaException{
-            Attachment a=exchangeAttachment(computer);
-            Grant g=sessions.get(a);
-            if(g==null||!g.valid()){
-                if(g!=null)revoke(g);
-                throw new LuaException("No authorized live exchange session; pair again");
+        private ComputerSessionKeys.Session<ServerPlayer> keySession(IComputerAccess computer,String key)throws LuaException{
+            exchangeAttachment(computer);
+            var session=keys.resolve(key);
+            if(session==null||!online(session.player())){
+                if(session!=null)keys.revoke(session.owner());
+                throw new LuaException("Invalid exchange key; run /bruzeconomy cc");
             }
-            return g;
+            return session;
         }
-        @LuaFunction(mainThread=true) public final boolean connect(IComputerAccess computer,String code)throws LuaException{
-            Attachment a=exchangeAttachment(computer);
-            if(code.length()!=36)throw new LuaException("Invalid or expired pairing code");
-            if(sessions.containsKey(a)){
-                Grant prior=sessions.get(a);
-                if(prior.valid())throw new LuaException("Disconnect the current session first");
-                revoke(prior);
-            }
-            Grant found=null;
-            for(Grant g:grants.values())if(g.pairing.matches(code,computer.getID(),now())&&
-                g.level==level&&g.pos.equals(pos)){found=g;break;}
-            if(found==null||!found.valid())throw new LuaException("Invalid or expired pairing code");
-            ServerPlayer player=found.player();
+        private ComputerSessionKeys.Session<ServerPlayer> session(IComputerAccess computer,String key)throws LuaException{
+            var session=keySession(computer,key);
+            var player=session.player();
+            if(player.isSpectator()||!player.isAlive()||!BruzEconomy.trading(player))
+                throw new LuaException("Trading unavailable for this player");
+            return session;
+        }
+        private TerminalMenu.Vendor vendorMenu(ServerPlayer player)throws LuaException{
             if(!(player.containerMenu instanceof TerminalMenu.Vendor menu)||!menu.pos.equals(pos)||menu.level!=level||
                 !menu.stillValid(player)||!menu.getCarried().isEmpty())
-                throw new LuaException("Open the paired exchange before connecting");
-            found.pairing.connect(code,computer.getID(),a,now());found.attachment=a;found.menu=menu;
-            sessions.put(a,found);
-            player.sendSystemMessage(Component.literal("Computer "+computer.getID()+" linked to this exchange for up to five minutes. Close the vendor to end access."));
-            return true;
+                throw new LuaException("Open this exchange before trading");
+            return menu;
         }
-        @LuaFunction(mainThread=true) public final boolean isConnected(IComputerAccess computer)throws LuaException{
-            try{session(computer);return true;}catch(LuaException e){return false;}
+        @LuaFunction(mainThread=true) public final boolean isKeyValid(IComputerAccess computer,String key)throws LuaException{
+            try{keySession(computer,key);return true;}catch(LuaException e){return false;}
         }
-        @LuaFunction(mainThread=true) public final boolean disconnect(IComputerAccess computer)throws LuaException{
-            Grant g=sessions.get(exchangeAttachment(computer));
-            if(g!=null)revoke(g);
-            return g!=null;
-        }
-        @LuaFunction(mainThread=true) public final Map<String,Object> getAccount(IComputerAccess computer)throws LuaException{
-            Grant g=session(computer);
+        @LuaFunction(mainThread=true) public final Map<String,Object> getAccount(IComputerAccess computer,String key)throws LuaException{
+            var g=session(computer,key);
             var player=g.player();
             var account=BankAdapter.account(player);
             var m=market();
             Map<String,Object> out=new LinkedHashMap<>();
             if(account!=null)out.put("balance",account.getBalance());
             out.put("bankAvailable",account!=null);
-            ComputerMarketApi.money(out,"claim",m.ledger.claim(g.owner));
-            out.put("withdrawable",account==null?0:Math.max(0,Math.min(m.ledger.claim(g.owner)/Market.UNIT,
+            ComputerMarketApi.money(out,"claim",m.ledger.claim(g.owner()));
+            out.put("withdrawable",account==null?0:Math.max(0,Math.min(m.ledger.claim(g.owner())/Market.UNIT,
                 (long)BankAdapter.STANDARD_CAP-1-account.getBalance())));
-            out.put("ticksRemaining",g.pairing.remaining(now()));
+
             return out;
         }
-        @LuaFunction(mainThread=true) public final Map<String,Object> getPersonalListing(IComputerAccess computer,String id)throws LuaException{
-            Grant g=session(computer);
+        @LuaFunction(mainThread=true) public final Map<String,Object> getPersonalListing(IComputerAccess computer,String key,String id)throws LuaException{
+            var g=session(computer,key);
             var m=market();
             Map<String,Object> out=getItem(id);
-            if(out.get("side").equals("sell"))out.put("personal",ComputerMarketApi.personal(m,id,g.owner));
+            if(out.get("side").equals("sell"))out.put("personal",ComputerMarketApi.personal(m,id,g.owner()));
             ItemStack proto=Catalogue.stack(id);
             int count=0,space=0;
             if(!proto.isEmpty())for(int i=0;i<36;i++){
@@ -298,55 +271,55 @@ public final class ComputerCraftCompat {
             out.put("inventoryCount",count);out.put("inventorySpace",space);
             return out;
         }
-        @LuaFunction(mainThread=true) public final Map<String,Object> prepareOrder(IComputerAccess computer,String id,double quantity)throws LuaException{
-            Grant g=session(computer);Market m=market();
+        @LuaFunction(mainThread=true) public final Map<String,Object> prepareOrder(IComputerAccess computer,String key,String id,double quantity)throws LuaException{
+            var g=session(computer,key);var menu=vendorMenu(g.player());Market m=market();
             Market.Quote q=quote(m,id,quantity);
             if(q.accepted()==0)throw new LuaException("No payable demand or shop quantity");
             Map<String,Object> out=ComputerMarketApi.quote(q,m.ledger.window());
-            out.put("ticket",g.order.issue(m,q,now()));
+            out.put("ticket",g.order().issue(m,q,now(),menu));
             out.put("expiresInTicks",ComputerOrderTicket.LIFETIME);
             return out;
         }
-        @LuaFunction(mainThread=true) public final boolean cancelOrder(IComputerAccess computer)throws LuaException{
-            session(computer).order.clear();return true;
+        @LuaFunction(mainThread=true) public final boolean cancelOrder(IComputerAccess computer,String key)throws LuaException{
+            keySession(computer,key).order().clear();return true;
         }
-        @LuaFunction(mainThread=true) public final Map<String,Object> confirmOrder(IComputerAccess computer,String ticket)throws LuaException{
-            Grant g=session(computer);Market m=market();
+        @LuaFunction(mainThread=true) public final Map<String,Object> confirmOrder(IComputerAccess computer,String key,String ticket)throws LuaException{
+            var g=session(computer,key);var menu=vendorMenu(g.player());Market m=market();
             if(ticket.length()!=36)throw new LuaException("Unknown order ticket");
             Market.Quote q;
             try{
-                q=g.order.consume(ticket,m,now());
-                g.menu.beginComputerOrder();
-                Settlement.execute(g.player(),g.menu,q);
+                q=g.order().consume(ticket,m,now(),menu);
+                menu.beginComputerOrder();
+                Settlement.execute(g.player(),menu,q);
             }catch(IllegalStateException e){throw new LuaException(e.getMessage()==null?"Trade declined":e.getMessage());}
             catch(Exception|LinkageError e){
                 BruzEconomy.LOG.error("ComputerCraft exchange order failed",e);
                 throw new LuaException("Trade failed; check market status and seek operator review if quarantined");
             }
-            orderNotice(g,"ComputerCraft "+(q.direction()==Market.Direction.VENDOR_BUYS?"submitted ":"bought ")+q.accepted()+" "+q.id());
+            orderNotice(g.player(),menu,"ComputerCraft "+(q.direction()==Market.Direction.VENDOR_BUYS?"submitted ":"bought ")+q.accepted()+" "+q.id());
             Map<String,Object> out=ComputerMarketApi.quote(q,m.ledger.window());
             out.put("ok",true);return out;
         }
-        @LuaFunction(mainThread=true) public final int withdraw(IComputerAccess computer)throws LuaException{
-            Grant g=session(computer);
+        @LuaFunction(mainThread=true) public final int withdraw(IComputerAccess computer,String key)throws LuaException{
+            var g=session(computer,key);var menu=vendorMenu(g.player());
             int amount;
             try{
-                g.order.clear();
-                g.menu.beginComputerOrder();
-                amount=Settlement.withdraw(g.player(),g.menu);
+                g.order().clear();
+                menu.beginComputerOrder();
+                amount=Settlement.withdraw(g.player(),menu);
             }catch(IllegalStateException e){throw new LuaException(e.getMessage()==null?"Withdrawal declined":e.getMessage());}
             catch(Exception|LinkageError e){
                 BruzEconomy.LOG.error("ComputerCraft exchange withdrawal failed",e);
                 throw new LuaException("Withdrawal failed; check market status and seek operator review if quarantined");
             }
-            orderNotice(g,"ComputerCraft banked "+amount+" Spurs");return amount;
+            orderNotice(g.player(),menu,"ComputerCraft banked "+amount+" Spurs");return amount;
         }
-        private void orderNotice(Grant g,String message){
+        private void orderNotice(ServerPlayer player,TerminalMenu.Vendor menu,String message){
             // Settlement is already complete; a UI/network failure must not look like a failed transaction.
             try{
-                g.menu.notice=message;g.menu.lastRefresh=now()-20;
-                g.player().sendSystemMessage(Component.literal(message));
-                g.player().inventoryMenu.broadcastChanges();
+                menu.notice=message;menu.lastRefresh=now()-20;
+                player.sendSystemMessage(Component.literal(message));
+                player.inventoryMenu.broadcastChanges();
             }catch(RuntimeException e){BruzEconomy.LOG.warn("ComputerCraft settlement notification failed",e);}
         }
     }

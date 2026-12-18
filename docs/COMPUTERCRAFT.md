@@ -1,4 +1,4 @@
-# ComputerCraft integration (API v1)
+# ComputerCraft integration (API v2)
 
 BruzEconomy exposes its **Central Exchange** (`bruzeconomy:vendor`) and **Market Broker**
 (`bruzeconomy:market_display`) as CC: Tweaked peripherals on Minecraft 1.21.1 / NeoForge.
@@ -24,12 +24,12 @@ end
 
 These methods read aggregate market data, not a player's identity, claims, inventory,
 bank or submissions. A connected computer or wired network can read this public
-market data without pairing; protect your physical/network access accordingly.
+market data without a key; protect your physical/network access accordingly.
 Calls that touch world state execute on the server thread. No chunk loading is forced.
 
 | Method | Returns |
 | --- | --- |
-| `getApiVersion()` | Integer API contract version (1). |
+| `getApiVersion()` | Integer API contract version (2). |
 | `getLocation()` | Table with `dimension`, `x`, `y`, `z`. |
 | `getMarketStatus()` | Current market status, clearing countdown, availability and reserve. |
 | `getItems([query [, side]])` | Array of listing tables, ordered by catalogue ID. Side: `"all"` (default), `"buy"`, or `"sell"`, from the player's perspective. |
@@ -90,58 +90,73 @@ so poll at a reasonable rate (e.g. every 1–5 seconds) for dashboards.
 
 ## Exchange-only transactions
 
-**The broker never exposes transaction or private-account methods.** A computer is not
-a Minecraft player and cannot select an arbitrary player's UUID or silently act as a fake
-player. Trades always use the real, non-creative player's ordinary 36-slot inventory,
-personal Numismatics account, faction permissions and live vendor GUI. The existing
-experimental-trading switch, bank safety checks and settlement journal apply.
+**The broker never exposes transaction or private-account methods.** Use a private
+exchange key to authorize calls on the exchange. A computer cannot select a player's UUID
+or act as a fake player. The key identifies the actual online player. Trades still use the
+player's ordinary 36-slot inventory, personal Numismatics account, faction permissions
+and live vendor GUI. The experimental-trading switch, bank safety checks and settlement
+journal continue to apply.
 
-### Pair a trusted computer
+### Generate an exchange key
 
-1. Find the computer ID with `os.getComputerID()` and the exchange coordinates with
-   `exchange.getLocation()`.
-2. While within six blocks of this exchange, run
-   `/bruzeconomy_cc link <x> <y> <z> <computer-id>` as yourself.
-3. Privately enter the generated one-time code on the trusted computer (e.g. a Lua script
-   using `read("*")`). Open the same vendor GUI before the script calls `connect(code)`.
-   The command's code expires in 60 seconds; the successful session lasts up to five minutes.
-4. Closing the vendor GUI, moving out of range, losing access, changing world/store,
-   disconnecting the peripheral or player, pairing again, expiry, or server restart invalidates
-   the session. `/bruzeconomy_cc revoke` or `disconnect()` explicitly ends access.
+1. Run `/bruzeconomy cc` as yourself. No computer ID or exchange coordinates are required.
+2. Click the random key in your private chat message to copy it to the clipboard.
+3. Paste it into a trusted Lua program, preferably with `read("*")` rather than saving it
+   in a file. Pass the key as the first argument to every private/account-dependent method.
+4. Run `/bruzeconomy cc` again to generate a new key; the previous key and its pending
+   order are invalid immediately, on every computer. Use `/bruzeconomy cc revoke` to
+   invalidate your key without issuing a replacement.
 
-A paired program can debit your bank, submit your goods and inspect your own data while
-the vendor remains open; use only computers and programs you trust. Do not save or broadcast
-the code. No unattended or remote trades from a broker, no inventory transfer API, no
-administrator settings, no bank transfers to other accounts.
+Keys are generated from 256 bits of secure randomness; the server-side registry is kept only in memory.
+There is at most one active key per player; no attachment binding or separate connect
+step exists. A key is reusable during your online player session. Logging out, replacing
+the player's server entity (e.g. respawning) or restarting the server ends the session.
+Closing the exchange GUI does not revoke your key, but prevents trading and invalidates
+the old menu's order tickets. Account reads require your key and an eligible online
+player; they do not require your GUI to be open. For order preparation, confirmation
+or withdrawal, open the same exchange that the computer is calling.
+
+Anyone with your key can access your account through an exchange peripheral while
+the key is valid, so treat it like a password. Do not share, print, transmit over rednet,
+or persist it. No unattended or remote trades from a broker, no inventory transfer API,
+no administrator settings, and no bank transfers to other accounts.
 
 | Method | Returns |
 | --- | --- |
-| `connect(code)` | True after a one-time code, computer ID and live vendor session are validated. |
-| `isConnected()` | Whether this attachment currently has valid authorization. |
-| `disconnect()` | True if an active session was revoked. |
-| `getAccount()` | `bankAvailable`, `balance` (omitted if unavailable), `claim`, `claimMicrospurs`, `withdrawable` (whole Spurs), `ticksRemaining` (authorization TTL). |
-| `getPersonalListing(id)` | Public listing plus exact matching `inventoryCount`, `inventorySpace`, and for sell listings `personal`: `submitted`, optional `lastWindow`, `lastQuantity`, `lastPayout`, `lastPayoutMicrospurs`. |
-| `prepareOrder(id, quantity)` | Quote fields plus a single-use `ticket` and `expiresInTicks` (200 ticks). No side effects on market or inventory. Replaces the previous ticket on that attachment. |
-| `confirmOrder(ticket)` | Completed quote table plus `ok=true`. Consumes a matching ticket before settlement; stale/expired tickets fail without executing. |
-| `cancelOrder()` | True; discards the pending ticket. |
-| `withdraw()` | Number of whole Spurs withdrawn to your own account, retaining fractions. Clears the pending quote. |
+| `isKeyValid(key)` | Whether this key still authorizes an online player; does not guarantee trading is available. |
+| `getAccount(key)` | `bankAvailable`, `balance` (omitted if unavailable), `claim`, `claimMicrospurs`, `withdrawable` (whole Spurs). |
+| `getPersonalListing(key, id)` | Public listing plus exact matching `inventoryCount`, `inventorySpace`, and for sell listings `personal`: `submitted`, optional `lastWindow`, `lastQuantity`, `lastPayout`, `lastPayoutMicrospurs`. |
+| `prepareOrder(key, id, quantity)` | Quote fields plus a single-use `ticket` and `expiresInTicks` (200 ticks). No side effects on market or inventory. Replaces the previous ticket for this key. |
+| `confirmOrder(key, ticket)` | Completed quote table plus `ok=true`. Consumes a matching ticket before settlement; stale/expired tickets fail without executing. Requires the same live vendor menu used to prepare the ticket. |
+| `cancelOrder(key)` | True; discards the pending ticket. |
+| `withdraw(key)` | Number of whole Spurs withdrawn to your own account, retaining fractions. Clears the pending quote. |
 
 ```lua
--- After explicit pairing with the GUI open:
-local q = exchange.prepareOrder("minecraft:iron_ingot", 32)
+local exchange = peripheral.find("bruz_exchange")
+assert(exchange, "Connect an exchange")
+write("Exchange key: ")
+local key = read("*")
+assert(exchange.isKeyValid(key), "Run /bruzeconomy cc for a new key")
+local account = exchange.getAccount(key)
+print("Balance:", account.balance)
+-- For transactions, open this exchange GUI before the program makes these calls:
+local q = exchange.prepareOrder(key, "minecraft:iron_ingot", 32)
 if q.accepted == 32 and q.total >= 1 then
-    local ok, result = pcall(exchange.confirmOrder, q.ticket)
+    local ok, result = pcall(exchange.confirmOrder, key, q.ticket)
     if ok then print("Submitted:", result.accepted)
     else print(result) end
 else
-    exchange.cancelOrder()
+    exchange.cancelOrder(key)
 end
 ```
+
+API v2 replaces the v1 separate connection flow: scripts must supply their key on each
+private method call. Public methods are unchanged.
 
 Quotes expire when the price, supply, funding, or clearing window changes. The server
 revalidates all conditions, including exact item components and bank funds/space, at
 confirmation. A purchase delivers goods to the same player's inventory. Submission
-settles into the clearing claim, not the bank. `withdraw()` converts whole claims.
+settles into the clearing claim, not the bank. `withdraw(key)` converts whole claims.
 Mutating methods use the same two-tick GUI order throttle. Concurrent GUI transactions
 can invalidate a ticket or be throttled. A reviewed failure may require a new quote;
 **never automatically retry an uncertain settlement**. Check `quarantined` and follow
@@ -152,9 +167,9 @@ can invalidate a ticket or be throttled. A reviewed failure may require a new qu
 - [Market monitor](examples/market_monitor.lua) – public price board with a one-second
   update timer and clearing events.
 - [Exchange order](examples/exchange_order.lua) – one player's explicitly priced trade,
-  with an interactive pairing prompt.
+  with an interactive exchange-key prompt.
 
 Developers: `gradle -Psmoke -PcomputerCraft runGameTestServer` installs the pinned
 CC:T version and exercises registered capabilities. `gradle -Psmoke runGameTestServer`
 still checks normal startup without CC. `bash scripts/core-test.sh` also exercises
-the API data contract and single-use ticket handling without Minecraft.
+the API data contract, session-key rotation/revocation and single-use ticket handling without Minecraft.
