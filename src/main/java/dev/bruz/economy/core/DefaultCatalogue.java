@@ -9,82 +9,13 @@ import java.util.*;
  */
 public final class DefaultCatalogue {
     private static final List<Market.Good> GOODS;
-    private static final Map<String,String> WEIGHTS;
-    private static final Map<String,Integer> SHARES;
     private static final Set<String> RECIPES;
     static {
         List<Market.Good> goods=new ArrayList<>();
-        Map<String,String> weights=new TreeMap<>();
-        Map<String,Integer> shares=new LinkedHashMap<>();
         Set<String> recipes=new TreeSet<>();
-        // Bulk inputs earn a small share; processed and specialised goods reward industry.
-        shares.put("agriculture",15);
-        resources(goods,weights,"agriculture","0.35","minecraft","wheat_seeds beetroot_seeds pumpkin_seeds melon_seeds sugar_cane bamboo kelp cactus");
-        resources(goods,weights,"agriculture","0.7","minecraft","wheat carrot potato beetroot pumpkin melon_slice apple sweet_berries glow_berries cocoa_beans brown_mushroom red_mushroom");
-        resources(goods,weights,"agriculture","1.25","minecraft","bread baked_potato dried_kelp_block cookie pumpkin_pie paper sugar hay_block");
-        resources(goods,weights,"agriculture","1.5","create","wheat_flour dough bar_of_chocolate sweet_roll chocolate_glazed_berries honeyed_apple");
-        resources(goods,weights,"agriculture","1.0","createaddition","cake_base cake_base_baked straw");
-
-        shares.put("forestry",7);
-        resources(goods,weights,"forestry","0.45","minecraft","oak_log spruce_log birch_log jungle_log acacia_log dark_oak_log mangrove_log cherry_log crimson_stem warped_stem");
-        resources(goods,weights,"forestry","0.65","minecraft","oak_sapling spruce_sapling birch_sapling jungle_sapling acacia_sapling dark_oak_sapling mangrove_propagule cherry_sapling");
-        resources(goods,weights,"forestry","1.2","minecraft","bamboo_block stripped_oak_log stripped_spruce_log stripped_birch_log stripped_jungle_log stripped_acacia_log stripped_dark_oak_log stripped_mangrove_log stripped_cherry_log stripped_crimson_stem stripped_warped_stem");
-
-        shares.put("livestock",5);
-        resources(goods,weights,"livestock","0.6","minecraft","egg chicken porkchop beef mutton rabbit cod salmon rotten_flesh bone string spider_eye feather");
-        resources(goods,weights,"livestock","1.5","minecraft","cooked_chicken cooked_porkchop cooked_beef cooked_mutton cooked_rabbit cooked_cod cooked_salmon leather rabbit_hide honeycomb ink_sac glow_ink_sac");
-        resources(goods,weights,"livestock","1","minecraft","white_wool");
-
-        shares.put("metals",20);
-        resources(goods,weights,"metals","0.65","minecraft","raw_iron raw_copper raw_gold");
-        resources(goods,weights,"metals","1.5","minecraft","iron_ingot copper_ingot gold_ingot");
-        resources(goods,weights,"metals","1","create","raw_zinc crushed_raw_iron crushed_raw_copper crushed_raw_gold crushed_raw_zinc");
-        resources(goods,weights,"metals","1.5","create","zinc_ingot");
-        resources(goods,weights,"metals","2.5","createaddition","electrum_ingot");
-        resources(goods,weights,"metals","2.0","createbigcannons","cast_iron_ingot bronze_ingot steel_ingot");
-        resources(goods,weights,"metals","4.0","createbigcannons","nethersteel_ingot");
-        resources(goods,weights,"metals","1.75","create","iron_sheet copper_sheet golden_sheet");
-        resources(goods,weights,"metals","2.0","createaddition","zinc_sheet electrum_sheet");
-
-        shares.put("construction",8);
-        resources(goods,weights,"construction","0.15","minecraft","cobblestone cobbled_deepslate stone netherrack dirt");
-        resources(goods,weights,"construction","0.4","minecraft","sand red_sand gravel clay_ball granite diorite andesite basalt blackstone tuff calcite sandstone red_sandstone");
-        resources(goods,weights,"construction","1","minecraft","glass brick terracotta mud_bricks stone_bricks deepslate_bricks deepslate_tiles smooth_stone polished_blackstone_bricks white_concrete");
-        resources(goods,weights,"construction","1.25","minecraft","obsidian crying_obsidian quartz_block prismarine_bricks dark_prismarine");
-        resources(goods,weights,"construction","1.25","create","andesite_alloy metal_girder industrial_iron_block andesite_casing copper_casing");
-        resources(goods,weights,"construction","2.5","create","brass_casing railway_casing");
-
-        shares.put("fuel",6);
-        resources(goods,weights,"fuel","0.5","minecraft","charcoal coal dried_kelp");
-        resources(goods,weights,"fuel","1.5","minecraft","blaze_rod blaze_powder");
-        resources(goods,weights,"fuel","1.25","create","cinder_flour");
-        resources(goods,weights,"fuel","2.5","create","blaze_cake");
-        resources(goods,weights,"fuel","0.5","createaddition","biomass");
-        resources(goods,weights,"fuel","1.25","createaddition","biomass_pellet");
-
-        shares.put("electrical",12);
-        resources(goods,weights,"electrical","1.0","minecraft","redstone glowstone_dust");
-        resources(goods,weights,"electrical","1.4","minecraft","repeater comparator observer daylight_detector redstone_lamp");
-        resources(goods,weights,"electrical","1.75","create","rose_quartz polished_rose_quartz");
-        resources(goods,weights,"electrical","3.5","create","electron_tube transmitter");
-        resources(goods,weights,"electrical","0.8","createaddition","copper_wire iron_wire gold_wire electrum_wire");
-        resources(goods,weights,"electrical","1.5","createaddition","copper_rod iron_rod gold_rod electrum_rod brass_rod");
-        resources(goods,weights,"electrical","3.0","createaddition","connector large_connector redstone_relay");
-
-        shares.put("components",19);
-        resources(goods,weights,"components","1.5","create","brass_ingot shaft cogwheel large_cogwheel fluid_pipe belt_connector chute depot pulp cardboard");
-        resources(goods,weights,"components","2.0","create","gearbox vertical_gearbox propeller whisk brass_hand mechanical_pump encased_fan track");
-        resources(goods,weights,"components","4.0","create","precision_mechanism sturdy_sheet crushing_wheel mechanical_press mechanical_mixer mechanical_crafter flywheel smart_chute");
-        resources(goods,weights,"components","2.0","create","powdered_obsidian");
-        resources(goods,weights,"components","2.5","createaddition","diamond_grit");
-        resources(goods,weights,"components","4.0","createaddition","electric_motor alternator rolling_mill");
-
-        shares.put("specialist",8);
-        resources(goods,weights,"specialist","1.0","minecraft","quartz lapis_lazuli amethyst_shard flint gunpowder slime_ball");
-        resources(goods,weights,"specialist","2.0","minecraft","prismarine_shard prismarine_crystals magma_cream ender_pearl ghast_tear phantom_membrane turtle_scute armadillo_scute");
-        resources(goods,weights,"specialist","2.5","minecraft","emerald");
-        resources(goods,weights,"specialist","4.0","minecraft","diamond ancient_debris netherite_scrap");
-        resources(goods,weights,"specialist","3.0","minecraft","chorus_fruit popped_chorus_fruit sponge nautilus_shell rabbit_foot");
+        // Only primary commodities in a canonical tradable form. Manufactured
+        // components and interchangeable variants remain part of private trade.
+        for(var commodity:CommodityDemand.basket())goods.add(Market.resource(commodity.id(),commodity.sector()));
 
         // Infrastructure and optional convenience gear. No creative-mode items.
         shop(goods,"bruzfactions:claimblock","territory",16,1); recipes.add("out:bruzfactions:claimblock");
@@ -125,20 +56,10 @@ public final class DefaultCatalogue {
         guns(goods,recipes,"prestige","deagle_golden=900","lonetrail=1200","qr_24=1050");
         recipes.add("out:bruzeconomy:vendor");
         GOODS=List.copyOf(goods);
-        WEIGHTS=Map.copyOf(weights);
-        SHARES=Map.copyOf(shares);
         RECIPES=Set.copyOf(recipes);
     }
 
     private DefaultCatalogue(){}
-    private static void resources(List<Market.Good> goods,Map<String,String> weights,
-                                  String sector,String weight,String namespace,String names){
-        for(String name:names.split(" ")){
-            String id=namespace+":"+name;
-            if(weights.put(id,weight)!=null)throw new IllegalStateException("Duplicate default resource "+id);
-            goods.add(Market.resource(id,sector));
-        }
-    }
     private static void shop(List<Market.Good> goods,String id,String category,int price,int chunks){
         goods.add(new Market.Good(id,Market.Direction.VENDOR_SELLS,category,price,price,price,60,256,chunks));
     }
@@ -151,16 +72,38 @@ public final class DefaultCatalogue {
     }
     public static List<Market.Good> goods(){return GOODS;}
     public static Set<String> recipeRules(){return RECIPES;}
-    public static Map<String,String> weights(){return WEIGHTS;}
-    public static Map<String,Integer> shares(){return SHARES;}
+    public static Map<String,String> weights(){return CommodityDemand.weights();}
+    public static Map<String,Integer> shares(){return CommodityDemand.shares();}
     static String row(Market.Good g){
         return g.sell()?"VENDOR_BUYS,"+g.sector():"VENDOR_SELLS,"+g.sector()+","+(long)Math.ceil(g.base())+","+g.chunkEquivalent();
     }
     static void appendBudget(StringBuilder b){
-        shares().entrySet().stream().sorted(Map.Entry.comparingByKey())
-            .forEach(e->b.append("group.").append(e.getKey()).append('=').append(e.getValue()).append('\n'));
-        weights().entrySet().stream().sorted(Map.Entry.comparingByKey())
-            .forEach(e->b.append("weight.").append(e.getKey().replace(":","\\:")).append('=').append(e.getValue()).append('\n'));
+        CommodityDemand.budgetSettings().forEach((key,value)->
+            b.append(key.replace(":","\\:")).append('=').append(value).append('\n'));
+    }
+
+    /**
+     * Deliberately replace only the procurement catalogue and its demand policy.
+     * Exact shop rows, active shop IDs and the world-wide funding rate remain intact.
+     * Existing claims and accumulated pools are migrated by MarketStore.edit.
+     * Returns the number of commodity IDs skipped due to a conflicting shop direction.
+     */
+    public static int replaceProcurement(Properties settings,Collection<Market.Good> active){
+        Set<String> activeShop=new HashSet<>();
+        active.stream().filter(g->!g.sell()).forEach(g->activeShop.add(g.id()));
+        for(String key:settings.stringPropertyNames()){
+            if(key.startsWith("tag.")||key.startsWith("group.")||key.startsWith("weight.")||key.startsWith("trend.")||
+                key.startsWith("good.")&&settings.getProperty(key).startsWith("VENDOR_BUYS,"))
+                settings.remove(key);
+        }
+        int conflicts=0;
+        for(var g:goods())if(g.sell()){
+            String key="good."+g.id();
+            if(settings.containsKey(key)||activeShop.contains(g.id())){conflicts++;continue;}
+            settings.setProperty(key,row(g));
+        }
+        CommodityDemand.budgetSettings().forEach(settings::setProperty);
+        return conflicts;
     }
 
     /**
@@ -172,16 +115,23 @@ public final class DefaultCatalogue {
         Set<String> existing=new HashSet<>();
         resolved.forEach(g->existing.add(g.id()));
         int added=0;
+        Map<String,String> demand=CommodityDemand.budgetSettings();
         for(var g:goods()){
             String key="good."+g.id();
             if(settings.containsKey(key)||existing.contains(g.id())||"true".equals(settings.getProperty("exclude."+g.id())))continue;
             settings.setProperty(key,row(g));
-            if(g.sell())settings.putIfAbsent("weight."+g.id(),weights().get(g.id()));
+            if(g.sell()){
+                settings.putIfAbsent("weight."+g.id(),weights().get(g.id()));
+                settings.putIfAbsent("trend."+g.id(),demand.get("trend."+g.id()));
+            }
             added++;
         }
         if(added>0&&settings.stringPropertyNames().stream().noneMatch(k->k.startsWith("group."))&&
             resolved.stream().filter(Market.Good::sell).allMatch(g->shares().containsKey(g.sector().toLowerCase(Locale.ROOT))))
-            shares().forEach((name,share)->settings.setProperty("group."+name,Integer.toString(share)));
+            shares().forEach((name,share)->{
+                settings.setProperty("group."+name,Integer.toString(share));
+                settings.putIfAbsent("trend."+name,demand.get("trend."+name));
+            });
         return added;
     }
 }

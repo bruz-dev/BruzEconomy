@@ -212,6 +212,29 @@ public final class BruzEconomy {
                 LOG.info("{} imported default catalogue listings",c.getSource().getTextName());
                 return 1;
             }))))
+            .then(Commands.literal("commodity_profile").executes(c->admin(c.getSource(),()->{
+                tell(c.getSource(),"This replaces ALL procurement listings, tags, category shares, weights and node trends with the commodity demand profile. Shop prices, real-player funding rate, balances and claims are retained. Back up your world, then run /bruzeconomy commodity_profile confirm.");
+                return 1;
+            })).then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->{
+                if(store==null)throw new IllegalStateException("Market unavailable");
+                var props=store.settings();
+                var before=(Properties)props.clone();
+                int conflicts=DefaultCatalogue.replaceProcurement(props,store.market.goods());
+                if(props.equals(before)){tell(c.getSource(),"Commodity profile already configured; review Budget or reload if installed mods changed.");return 1;}
+                Set<String> old=new HashSet<>();
+                store.config.goods().stream().filter(g->g.direction()==Market.Direction.VENDOR_BUYS).forEach(g->old.add(g.id()));
+                Catalogue next=new Catalogue();
+                store=store.edit(props,next::resolve,Catalogue::tag);
+                Catalogue.active=next;
+                Admin.invalidate();
+                for(ServerPlayer player:server.getPlayerList().getPlayers())
+                    if(player.containerMenu instanceof TerminalMenu)player.closeContainer();
+                long available=store.config.goods().stream().filter(g->g.direction()==Market.Direction.VENDOR_BUYS).count();
+                store.config.goods().stream().filter(g->g.direction()==Market.Direction.VENDOR_BUYS).forEach(g->old.remove(g.id()));
+                tell(c.getSource(),"Commodity profile queued: "+available+" available commodities, "+old.size()+" removed resources, "+conflicts+" shop conflicts skipped. Activates at next clearing; existing submissions settle first.");
+                LOG.info("{} applied the commodity demand profile",c.getSource().getTextName());
+                return 1;
+            }))))
             .then(Commands.literal("recipe_defaults").then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->{
                 if(store==null||store.quarantined())throw new IllegalStateException("Market unavailable or quarantined");
                 RecipeRules.addDefaults(server,ok->{

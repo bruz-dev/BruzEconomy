@@ -3,7 +3,7 @@ loaderVersion="[4,)"
 license="All Rights Reserved"
 [[mods]]
 modId="bruzeconomy"
-version="0.3.2-beta"
+version="0.3.3-beta"
 displayName="BruzEconomy"
 description='''Central adaptive exchange for Bruz.'''
 [[dependencies.bruzeconomy]]

@@ -152,8 +152,8 @@ public final class MarketStore {
             if(Files.exists(s))Files.copy(s,root.resolve("pre-amm.bin"),StandardCopyOption.REPLACE_EXISTING);
             Properties converted=new Properties();
             converted.load(new StringReader(defaultConfig()));
-            converted.keySet().removeIf(key->key.toString().startsWith("good.")||key.toString().startsWith("group.")||key.toString().startsWith("weight."));
-            for(String key:p.stringPropertyNames())if((converted.containsKey(key)||key.startsWith("group.")||key.startsWith("weight."))&&!key.equals("dailyCap"))
+            converted.keySet().removeIf(key->key.toString().startsWith("good.")||key.toString().startsWith("group.")||key.toString().startsWith("weight.")||key.toString().startsWith("trend."));
+            for(String key:p.stringPropertyNames())if((converted.containsKey(key)||key.startsWith("group.")||key.startsWith("weight.")||key.startsWith("trend."))&&!key.equals("dailyCap"))
                 converted.setProperty(key,p.getProperty(key));
             converted.setProperty("dailyCap",Integer.toString(policy.dailyCap()));
             for(String key:originalKeys){
