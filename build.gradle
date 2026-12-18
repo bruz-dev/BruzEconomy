@@ -13,26 +13,34 @@ neoForge {
 }
 repositories {
     mavenCentral()
+    maven { url = 'https://maven.squiddev.cc'; content { includeGroup 'cc.tweaked' } }
     maven { url = 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
 }
+// CC:Tweaked is optional at runtime. -PcomputerCraft enables integration testing.
+def ccVersion = '1.120.2'
 dependencies {
+    compileOnly("cc.tweaked:cc-tweaked-1.21.1-core-api:${ccVersion}")
+    compileOnly("cc.tweaked:cc-tweaked-1.21.1-forge-api:${ccVersion}")
+    if (project.hasProperty('computerCraft')) {
+        runtimeOnly("cc.tweaked:cc-tweaked-1.21.1-forge:${ccVersion}")
+    }
     implementation('maven.modrinth:Jdbbtt0i:kVi3TESX') { transitive = false }
     implementation('maven.modrinth:LNytGWDc:UjX6dr61') { transitive = false }
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
-['coreTest':'CoreTest', 'storeTest':'StoreTest', 'simulate':'Simulation'].each { taskName, clazz ->
+['coreTest':'CoreTest', 'storeTest':'StoreTest', 'computerApiTest':'ComputerApiTest', 'simulate':'Simulation'].each { taskName, clazz ->
     tasks.register(taskName, JavaExec) {
         dependsOn testClasses
         classpath = sourceSets.test.runtimeClasspath
         mainClass = 'dev.bruz.economy.core.' + clazz
     }
 }
-check.dependsOn coreTest, storeTest
+check.dependsOn coreTest, storeTest, computerApiTest
 
 // These dependency-free suites also run under plain javac via scripts/core-test.sh.
 tasks.named('test') { testTask ->
-    dependsOn coreTest, storeTest
-    // Gradle 8 lacks this switch. Both suites run as JavaExec tasks above.
+    dependsOn coreTest, storeTest, computerApiTest
+    // Gradle 8 lacks this switch. All suites run as JavaExec tasks above.
     if (testTask.hasProperty('failOnNoDiscoveredTests')) {
         testTask.failOnNoDiscoveredTests = false
     }
@@ -46,7 +54,7 @@ if (project.hasProperty('smoke')) {
         gameTestServer {
             type = 'gameTestServer'
             systemProperty 'neoforge.enabledGameTestNamespaces', 'bruzeconomy'
-            gameDirectory = file('build/smoke')
+            gameDirectory = file(project.hasProperty('computerCraft') ? 'build/smoke-cc' : 'build/smoke')
         }
     }
 }

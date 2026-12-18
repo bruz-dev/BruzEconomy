@@ -19,6 +19,13 @@ The commodity catalogue starts with 32 primary procurement commodities, 70 TaCZ 
 
 **Upgrading** requires matching server and client versions. For an already-created world, run `/bruzeconomy commodity_profile` to review the change, then `/bruzeconomy commodity_profile confirm` to replace procurement listings, tags and demand allocations while retaining the shop, balances, claims and real-player funding rate. Old submissions settle before activation and removed reserves remain dormant. The add-only `catalogue_defaults` command is still available for missing defaults; recipe restrictions remain separately opt-in. Resolve the previous settlement journal and back up the entire world before starting schema 8. The upgrade preserves reserves, submissions, claims and trend state; schema 7 snapshots are backed up as pre-weighted-budget.bin.
 
+## ComputerCraft
+
+Optional CC: Tweaked integration lets adjacent computers and wired networks read live market
+data from either terminal. The exchange also supports consent-based, short-lived player
+sessions for quotes, personal accounts, orders and withdrawals; the Market Broker remains
+read-only. See the [Lua API, pairing instructions and example programs](docs/COMPUTERCRAFT.md).
+
 ## Operators
 
 Run `/bruzeconomy admin` (permission level 2) to manage the catalogue, fixed exclusive prices, disabled recipes and global policy. Changes persist per world. Recipe changes trigger a server data reload. See the [desk guide](docs/ADMIN.md#exchange-desk).
@@ -30,7 +37,8 @@ Run `/bruzeconomy admin` (permission level 2) to manage the catalogue, fixed exc
 | `bash scripts/core-test.sh` | Java 21 accounting, policy and journal tests |
 | `bash scripts/core-test.sh simulate` | Five clearing intervals on one 24-hour trace |
 | `gradle clean build` | Gradle 9.2.1 release JAR under build/libs |
-| `gradle -Psmoke runGameTestServer` | Disposable NeoForge server test |
+| `gradle -Psmoke runGameTestServer` | Disposable NeoForge server test (without ComputerCraft) |
+| `gradle -Psmoke -PcomputerCraft runGameTestServer` | Optional ComputerCraft capability and authorization smoke test |
 | `gradle -Psmoke runClient` | Disposable model and screen check, exits automatically |
 | `gradle runClient` | Interactive development client |
 

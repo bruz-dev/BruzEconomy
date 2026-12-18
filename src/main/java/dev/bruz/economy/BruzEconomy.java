@@ -94,6 +94,8 @@ public final class BruzEconomy {
     private static boolean bankReady;
     public BruzEconomy(IEventBus bus){
         BLOCKS.register(bus);ITEMS.register(bus);bus.addListener(this::creative);MENUS.register(bus);bus.addListener(ExchangeNetwork::register);
+        // Keep every reference to the optional CC API behind the mod-loaded check.
+        if(ModList.get().isLoaded("computercraft"))ComputerCraftCompat.register(bus);
         var events=NeoForge.EVENT_BUS;
         events.addListener(RecipeRules::start);events.addListener(RecipeRules::onReload);
         events.addListener(this::start);events.addListener(this::stop);events.addListener(this::stopped);
@@ -122,7 +124,7 @@ public final class BruzEconomy {
                 store.checkpoint(false);
         }catch(Exception ex){LOG.error("Clean checkpoint failed. Review journal before trading.",ex);}
     }
-    private void stopped(ServerStoppedEvent event){Admin.invalidate();RecipeRules.clear();Catalogue.active=new Catalogue();store=null;server=null;lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;root=null;}
+    private void stopped(ServerStoppedEvent event){if(ModList.get().isLoaded("computercraft"))ComputerCraftCompat.clear();Admin.invalidate();RecipeRules.clear();Catalogue.active=new Catalogue();store=null;server=null;lastPositions.clear();lastActions.clear();factionPermission=null;factionPresent=false;bankReady=false;root=null;}
     static boolean allowed(ServerPlayer player,ServerLevel level,BlockPos pos){
         if(!factionPresent)return true;
         if(factionPermission==null)return false;
@@ -134,8 +136,10 @@ public final class BruzEconomy {
         if(vendor)return level.getBlockState(pos).is(VENDOR.get());
         return level.getBlockState(pos).is(DISPLAY.get());
     }
-    static boolean trading(ServerPlayer p){return store!=null&&store.canTrade()&&bankReady&&!p.isCreative()&&BankAdapter.starterZero();}
+    static boolean tradingAvailable(){return store!=null&&store.canTrade()&&bankReady&&BankAdapter.starterZero();}
+    static boolean trading(ServerPlayer p){return tradingAvailable()&&!p.isCreative();}
     private void tick(ServerTickEvent.Post event){
+        if(ModList.get().isLoaded("computercraft"))ComputerCraftCompat.tick();
         if(store==null||store.quarantined())return;
         // Sample once per second; aggregate eligible player-seconds every 15 seconds.
         var market=store.market;
@@ -156,6 +160,7 @@ public final class BruzEconomy {
         if(ticks<300){market.partialActivity=measured;return;}
         try{
             if(store.measure(measured)){
+                if(ModList.get().isLoaded("computercraft"))ComputerCraftCompat.cleared();
                 for(ServerPlayer player:server.getPlayerList().getPlayers()){
                     long gain=store.market.ledger.claim(player.getUUID())-market.ledger.claim(player.getUUID());
                     if(gain>0)player.sendSystemMessage(Component.literal(String.format(Locale.ROOT,
@@ -183,6 +188,7 @@ public final class BruzEconomy {
     private static void tell(CommandSourceStack s,String message){s.sendSuccess(()->Component.literal(message),false);}
     private void commands(RegisterCommandsEvent e){
         CommandDispatcher<CommandSourceStack> d=e.getDispatcher();
+        if(ModList.get().isLoaded("computercraft"))ComputerCraftCompat.commands(d);
         d.register(Commands.literal("bruzeconomy").requires(s->s.hasPermission(2))
             .then(Commands.literal("admin").executes(c->admin(c.getSource(),()->{Admin.open(c.getSource().getPlayerOrException(),"");return 1;})))
             .then(Commands.literal("status").executes(c->admin(c.getSource(),()->{if(store==null)throw new IllegalStateException("Market unavailable");var m=store.market;tell(c.getSource(),"Estimated stock "+m.money()+" | issued "+m.issued()+" | burned "+m.burned()+" | procurement reserve "+m.budget()/(double)Market.UNIT+" | outstanding claims "+m.ledger.outstanding()/(double)Market.UNIT+" | active player-hours "+String.format(Locale.ROOT,"%.2f",m.playerHours())+" | window "+m.ledger.window()+" | experimental="+store.config.experimentalTrading()+" | quarantined="+store.quarantined()+" | bank API="+bankReady);return 1;})))

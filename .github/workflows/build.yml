@@ -26,6 +26,9 @@ jobs:
       - name: Dedicated NeoForge GameTest
         timeout-minutes: 8
         run: gradle --no-daemon -Psmoke runGameTestServer
+      - name: Optional ComputerCraft integration GameTest
+        timeout-minutes: 8
+        run: gradle --no-daemon -Psmoke -PcomputerCraft runGameTestServer
       - name: Client model and screen smoke test
         timeout-minutes: 7
         run: |

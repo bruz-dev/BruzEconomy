@@ -80,6 +80,14 @@ abstract class TerminalMenu extends AbstractContainerMenu {
         Vendor(int id,Inventory inv,ServerPlayer p,ServerLevel l,BlockPos pos) {
             super(BruzEconomy.VENDOR_MENU.get(),id,inv,p,l,pos);
         }
+        // Computer orders share the GUI's throttle and invalidate any outstanding GUI quote.
+        void beginComputerOrder() {
+            int now=owner.getServer().getTickCount();
+            if(now-lastOrder<2)throw new IllegalStateException("Order rate limited; try again later");
+            lastOrder=now;
+            sequence++;
+            quote=null;
+        }
         void order(ServerPlayer p,Order request) {
             if(p!=owner || p.containerMenu!=this || request.menu()!=containerId || !session.equals(request.session())
                     || sequence!=request.sequence() || request.quantity()<1 || request.quantity()>Market.MAX_ORDER)return;
