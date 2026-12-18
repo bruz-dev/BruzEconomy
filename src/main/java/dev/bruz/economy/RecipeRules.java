@@ -15,9 +15,7 @@ import java.util.*;
 
 /** World-specific recipe exclusions. Rebuild from data packs to restore a removed recipe. */
 final class RecipeRules {
-    static final Set<String> DEFAULTS=Set.of("id:tacz:gun/glock_17","id:tacz:gun/ak47",
-        "out:bruzfactions:claimblock","out:bruzfactions:large_claimblock",
-        "out:bruzterrain:prospector","out:bruzeconomy:market_display","out:bruzeconomy:vendor");
+    static final Set<String> DEFAULTS=dev.bruz.economy.core.DefaultCatalogue.recipeRules();
     private static final String VENDOR="out:bruzeconomy:vendor";
     private static volatile Set<String> rules=Set.of();
     private static Path file;
@@ -72,9 +70,21 @@ final class RecipeRules {
     static void change(MinecraftServer server,String key,boolean block,java.util.function.Consumer<Boolean> result)throws IOException{
         validate(key);
         if(busy||key.equals(VENDOR))throw new IllegalArgumentException("Rule locked");
-        Set<String> before=rules;
-        var next=new TreeSet<>(before);
+        var next=new TreeSet<>(rules);
         if(block)next.add(key);else next.remove(key);
+        apply(server,next,result);
+    }
+    static void addDefaults(MinecraftServer server,java.util.function.Consumer<Boolean> result)throws IOException{
+        if(busy||file==null)throw new IllegalArgumentException("Recipe rules unavailable or busy");
+        var next=new TreeSet<>(rules);
+        next.addAll(DEFAULTS);
+        if(!next.equals(rules))Files.copy(file,file.resolveSibling("recipes.backup.txt"),StandardCopyOption.REPLACE_EXISTING);
+        apply(server,next,result);
+    }
+    private static void apply(MinecraftServer server,Set<String> next,java.util.function.Consumer<Boolean> result)throws IOException{
+        if(busy||file==null)throw new IllegalArgumentException("Recipe rules unavailable or busy");
+        Set<String> before=rules;
+        if(next.equals(before)){result.accept(true);return;}
         if(next.size()>1024)throw new IllegalArgumentException("Too many recipe rules");
         write(next);
         rules=Set.copyOf(next);

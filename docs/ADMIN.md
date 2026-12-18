@@ -32,6 +32,8 @@ All commands start with `/bruzeconomy` and require permission level 2.
 | `audit` | Compare estimated supply with standard Numismatics balances. |
 | `stock amount confirm` | Correct the estimated stock only. Saves a market backup and logs the change. |
 | `reload` | Validate the edited policy and catalogue, back up the old market, migrate compatible rows, close views and recheck the bank. |
+| `catalogue_defaults confirm` | Add missing default listings and their weights, preserving current rows, exclusions and prices. Queued for the next clearing. |
+| `recipe_defaults confirm` | Back up `recipes.txt` and add all default exclusions, including TaCZ gun recipes. Reloads data; deliberately separate from catalogue import. |
 | `backup` | Write market.backup.bin. Also keep complete world backups. |
 | `checkpoint confirm` | Request synchronous player and world saves, then archive the applied journal. |
 | `reconcile reviewed_and_confirm` | After manual repair, acknowledge an uncertain journal and unlock. Does not automatically replay or compensate. |
@@ -52,7 +54,7 @@ tag.c\:ingots/copper=VENDOR_BUYS,metals
 good.bruzeconomy\:market_display=VENDOR_SELLS,information,48,0
 ```
 
-The vendor buys resources and sells exclusives. Exclusive rows give sector, starting fixed price and optional territory footprint. Edit an existing listing in the desk to change its saved price; changing the configured starting price also resets it at the next clearing. Old eight-field rows remain readable: their price bounds, depth and replenishment interval no longer influence prices. Existing saved shop prices are retained, rounded up to whole Spurs. Territory footprint has no effect on price. Check alternate crafting, loot and modded workstations before treating a good as exclusive.
+The [factions catalogue](CATALOGUE.md) contains the starting balance and procurement sectors. The vendor buys resources and sells exclusives. Exclusive rows give sector, starting fixed price and optional territory footprint. Edit an existing listing in the desk to change its saved price; changing the configured starting price also resets it at the next clearing. Old eight-field rows remain readable: their price bounds, depth and replenishment interval no longer influence prices. Existing saved shop prices are retained, rounded up to whole Spurs. Territory footprint has no effect on price. Check alternate crafting, loot and modded workstations before treating a good as exclusive.
 
 ## Market controls
 
@@ -86,6 +88,8 @@ trend.minecraft\:iron_ingot=false,50
 - Global trends default off. Node settings are enabled, log-volatility percent (default true,50). The effective weight is admin weight times exp(volatility/100 × trend signal); weights normalize within each group and across groups to conserve their assigned budget. No deviation limits, price caps or price feedback apply. The seven curve weights span 1h, 6h, 1d, 3d, 7d, 30d and 90d. Drag points vertically on the log-time graph. Disabled nodes retain their stochastic state.
 - Old three-field trend rows remain readable: enabled,volatility,maximum. Nonzero maximum values are ignored; zero maximum remains disabled. Existing volatility numbers now describe log-weight volatility instead of percentage points. Editing a node writes the new format. Schema 7 upgrades retain all balances, outstanding submissions and pending settings; pre-weighted-budget.bin preserves the previous snapshot.
 - Exclusive purchases consume bank currency at the fixed unit price. No price movement or inventory replenishment is applied. Legacy memoryMinutes, sinkResponse, populationMinutes, reserveHours and stockHours have no economic effect.
+
+Fresh worlds start at 20 Spurs per active player-hour. Existing saves retain their configured hourly rate/daily cap. An explicit budget remains unchanged when importing missing listings; new sectors require manual allocations. If the old budget was implicit and used only the default sector names, import installs the new recommended sector shares. Otherwise implicit shares continue to be equal.
 
 ### Clearing and claims
 

@@ -57,10 +57,13 @@ public final class ScreenSmoke {
             var screen=new ExchangeScreen(menu,inv,Component.literal(counter?"Bruz Central Exchange":"The Market Broker"));
             screen.init(mc,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight());
             if(counter){
-                var sorted=rows.stream().filter(Row::sell).sorted(Comparator.comparing(r->r.icon().getHoverName().getString(),String.CASE_INSENSITIVE_ORDER)).toList();
-                int index=sorted.indexOf(sorted.stream().filter(r->r.icon().is(Items.IRON_INGOT)).findFirst().orElseThrow());
-                screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+20+23*(index%8),
-                        (mc.getWindow().getGuiScaledHeight()-160)/2+52+21*(index/8),0);
+                // The expanded list spans several pages: use the real search field instead of
+                // assuming iron happens to appear on the first page.
+                var search=screen.children().stream().filter(widget->widget instanceof net.minecraft.client.gui.components.EditBox box&&box.visible)
+                    .map(widget->(net.minecraft.client.gui.components.EditBox)widget).findFirst().orElseThrow();
+                search.setValue("minecraft:iron_ingot");
+                screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+20,
+                        (mc.getWindow().getGuiScaledHeight()-160)/2+52,0);
                 var quantity=screen.children().stream().filter(widget->widget instanceof net.minecraft.client.gui.components.EditBox box&&box.visible)
                     .map(widget->(net.minecraft.client.gui.components.EditBox)widget).findFirst().orElseThrow();
                 int left=(mc.getWindow().getGuiScaledWidth()-208)/2,top=(mc.getWindow().getGuiScaledHeight()-160)/2;
@@ -101,7 +104,7 @@ public final class ScreenSmoke {
         settings.put("trends","false");
         settings.put("clearingSeconds","60");
         settings.put("curve",dev.bruz.economy.core.Budget.DEFAULT_CURVE);
-        var budget=new dev.bruz.economy.core.Budget(props,dev.bruz.economy.core.Market.defaults(),240);
+        var budget=new dev.bruz.economy.core.Budget(props,dev.bruz.economy.core.Market.defaults(),Integer.parseInt(props.getProperty("dailyCap")));
         settings.put("hourlyRate",Double.toString(budget.daily/24d/dev.bruz.economy.core.Market.UNIT));
         settings.put("assigned","100% allocated");
         for(String node:budget.nodes()){

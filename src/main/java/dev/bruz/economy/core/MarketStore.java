@@ -152,8 +152,8 @@ public final class MarketStore {
             if(Files.exists(s))Files.copy(s,root.resolve("pre-amm.bin"),StandardCopyOption.REPLACE_EXISTING);
             Properties converted=new Properties();
             converted.load(new StringReader(defaultConfig()));
-            converted.keySet().removeIf(key->key.toString().startsWith("good."));
-            for(String key:p.stringPropertyNames())if(converted.containsKey(key)&&!key.equals("dailyCap"))
+            converted.keySet().removeIf(key->key.toString().startsWith("good.")||key.toString().startsWith("group.")||key.toString().startsWith("weight."));
+            for(String key:p.stringPropertyNames())if((converted.containsKey(key)||key.startsWith("group.")||key.startsWith("weight."))&&!key.equals("dailyCap"))
                 converted.setProperty(key,p.getProperty(key));
             converted.setProperty("dailyCap",Integer.toString(policy.dailyCap()));
             for(String key:originalKeys){
@@ -212,7 +212,7 @@ public final class MarketStore {
         StringBuilder b=new StringBuilder("""
             experimentalTrading=true
             baseline=0
-            dailyCap=240
+            dailyCap=480
             memoryMinutes=120
             sinkResponse=0.35
             # dailyCap is global spurs per 24 active player-hours.
@@ -220,7 +220,8 @@ public final class MarketStore {
             # group.<name>=percentage; trend.<node>=enabled,logVolatilityPercent
             # VENDOR_SELLS,sector,price[,chunkEquivalent]; old 8-field rows remain readable
             """);
-        for(var g:Market.defaults())b.append("good.").append(g.id().replace(":","\\:")).append('=').append(g.sell()?"VENDOR_BUYS,"+g.sector():"VENDOR_SELLS,"+g.sector()+","+(long)Math.ceil(g.base())+","+g.chunkEquivalent()).append('\n');
+        DefaultCatalogue.appendBudget(b);
+        for(var g:Market.defaults())b.append("good.").append(g.id().replace(":","\\:")).append('=').append(DefaultCatalogue.row(g)).append('\n');
         return b.toString();
     }
     public boolean quarantined(){return quarantined;}

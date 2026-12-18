@@ -197,6 +197,30 @@ public final class BruzEconomy {
                 LOG.info("{} reloaded exchange policy",c.getSource().getTextName());
                 tell(c.getSource(),"Changes queued for next clearing. "+store.config.goods().size()+" goods");return 1;
             })))
+            .then(Commands.literal("catalogue_defaults").then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->{
+                if(store==null)throw new IllegalStateException("Market unavailable");
+                var props=store.settings();
+                int added=DefaultCatalogue.addMissing(props,store.config.goods());
+                if(added==0){tell(c.getSource(),"No missing default listings.");return 1;}
+                Catalogue next=new Catalogue();
+                store=store.edit(props,next::resolve,Catalogue::tag);
+                Catalogue.active=next;
+                Admin.invalidate();
+                for(ServerPlayer player:server.getPlayerList().getPlayers())
+                    if(player.containerMenu instanceof TerminalMenu)player.closeContainer();
+                tell(c.getSource(),"Added "+added+" default settings; "+store.config.goods().size()+" items resolved. Changes queued for next clearing. Review Budget and recipe defaults.");
+                LOG.info("{} imported default catalogue listings",c.getSource().getTextName());
+                return 1;
+            }))))
+            .then(Commands.literal("recipe_defaults").then(Commands.literal("confirm").executes(c->admin(c.getSource(),()->{
+                if(store==null||store.quarantined())throw new IllegalStateException("Market unavailable or quarantined");
+                RecipeRules.addDefaults(server,ok->{
+                    Admin.invalidate();
+                    if(ok)tell(c.getSource(),"Default recipe exclusions applied; existing exclusions retained.");
+                    else c.getSource().sendFailure(Component.literal("Recipe reload failed; previous exclusions restored."));
+                });
+                return 1;
+            }))))
             .then(Commands.literal("market").executes(c->admin(c.getSource(),()->{
                 var m=store.market;
                 tell(c.getSource(),"Window "+m.ledger.window()+" | ticks remaining "+m.remaining());

@@ -47,10 +47,17 @@ public final class ExchangeSmoke {
                 for(String key:panel.icons().keySet())
                     test.assertTrue(ItemStack.isSameItemSameComponents(panel.icon(key),decoded.icon(key))&&panel.icon(key).getCount()==decoded.icon(key).getCount(),"icon packet "+key);
                 test.assertTrue(decoded.icon("good.bruzeconomy:market_display").is(BruzEconomy.DISPLAY_ITEM.get()),"broker admin icon");
-                for(String id:java.util.List.of("tacz:glock_17","tacz:ak47")){
-                    var stack=Catalogue.stack(id);
-                    if(!stack.isEmpty())
+                if(net.neoforged.fml.ModList.get().isLoaded("tacz"))
+                    for(var good:dev.bruz.economy.core.Market.defaults()){
+                        if(!good.id().startsWith("tacz:"))continue;
+                        String id=good.id();
+                        var stack=Catalogue.stack(id);
+                        test.assertTrue(!stack.isEmpty(),"Missing default TaCZ variant "+id);
                         test.assertTrue(ItemStack.isSameItemSameComponents(stack,decoded.icon("good."+id)),"variant admin icon "+id);
+                    }
+                for(var good:BruzEconomy.store.config.goods()){
+                    if(good.direction()==dev.bruz.economy.core.Market.Direction.VENDOR_BUYS)
+                        test.assertTrue(Catalogue.stack(good.id()).getMaxStackSize()>1,"Non-stackable procurement "+good.id());
                 }
                 var order=new ExchangeNetwork.Order(1,UUID.randomUUID(),2,"minecraft:iron_ingot",2,true,true);
                 ExchangeNetwork.Order.CODEC.encode(buffer,order);

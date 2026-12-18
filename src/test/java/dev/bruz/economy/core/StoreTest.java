@@ -161,9 +161,66 @@ public final class StoreTest {
             throw new AssertionError("explicit item must override exclusion and move category");
     }
 
+    static void expandedCatalogue(Path root)throws Exception{
+        var goods=Market.defaults();
+        var resources=goods.stream().filter(Market.Good::sell).toList();
+        var shop=goods.stream().filter(g->!g.sell()).toList();
+        if(resources.size()!=240||shop.size()!=96||goods.size()>512||
+            goods.stream().map(Market.Good::id).distinct().count()!=goods.size())
+            throw new AssertionError("default catalogue size or duplicates");
+        var guns=shop.stream().filter(g->g.id().startsWith("tacz:")).toList();
+        if(guns.size()!=70||guns.stream().anyMatch(g->!DefaultCatalogue.recipeRules().contains("id:tacz:gun/"+g.id().substring(5))||
+            g.base()<64||g.base()!=Math.rint(g.base())))
+            throw new AssertionError("armory listing or recipe exclusion");
+        if(DefaultCatalogue.shares().values().stream().mapToInt(Integer::intValue).sum()!=100||
+            resources.stream().anyMatch(g->!DefaultCatalogue.weights().containsKey(g.id())||
+                !DefaultCatalogue.shares().containsKey(g.sector())))
+            throw new AssertionError("unfunded resource");
+        var store=MarketStore.open(root,id->true);
+        if(store.config.goods().size()!=goods.size()||store.draft.daily!=480*Market.UNIT||
+            Math.abs(store.draft.sum-1)>1e-9||store.market.referencePrice("tacz:minigun")!=1600)
+            throw new AssertionError("default config round trip");
+        // Optional mods may be absent; vanilla listings continue to work.
+        var vanilla=MarketStore.open(root.resolve("vanilla"),id->id.startsWith("minecraft:"));
+        if(vanilla.config.goods().isEmpty()||vanilla.config.goods().stream().anyMatch(g->!g.id().startsWith("minecraft:")))
+            throw new AssertionError("optional mod resolution");
+        Path old=root.resolve("existing");Files.createDirectories(old);
+        Files.writeString(old.resolve("economy.properties"),"""
+            experimentalTrading=true
+            baseline=0
+            dailyCap=240
+            group.metals=100
+            good.minecraft\\:iron_ingot=VENDOR_BUYS,metals
+            good.tacz\\:glock_17=VENDOR_SELLS,custom,77
+            exclude.minecraft\\:diamond=true
+            tag.test=VENDOR_BUYS,metals
+            """);
+        java.util.function.Function<String,List<String>> tags=k->List.of("minecraft:gold_ingot");
+        store=MarketStore.open(old,id->true,tags);
+        for(int i=0;i<4;i++)store.measure(15);
+        var props=store.settings();
+        store.market.setPrice("tacz:glock_17",88);store.save();
+        long reserve=store.market.ledger.reserve("minecraft:iron_ingot");
+        int added=DefaultCatalogue.addMissing(props,store.config.goods());
+        if(added<300||props.containsKey("good.minecraft:diamond")||props.containsKey("good.minecraft:gold_ingot")||
+            !props.getProperty("good.tacz:glock_17").equals("VENDOR_SELLS,custom,77")||
+            !props.getProperty("group.metals").equals("100")||!props.getProperty("dailyCap").equals("240"))
+            throw new AssertionError("import overwrote world settings");
+        store=store.edit(props,id->true,tags);
+        if(store.market.goods().size()!=3||store.market.ledger.reserve("minecraft:iron_ingot")!=reserve)
+            throw new AssertionError("import changed active window");
+        store=MarketStore.open(old,id->true,tags);
+        for(int i=0;i<4;i++)store.measure(0);
+        if(store.market.goods().size()!=goods.size()-1||store.market.referencePrice("tacz:glock_17")!=88||
+            store.market.ledger.reserve("minecraft:iron_ingot")!=reserve||
+            DefaultCatalogue.addMissing(store.settings(),store.config.goods())!=0)
+            throw new AssertionError("import restart, activation, saved price or idempotence");
+    }
+
     public static void main(String[] args)throws Exception{
         Path root=Files.createTempDirectory("bruz-test-");
         try{
+            expandedCatalogue(root.resolve("expanded"));
             schemaSeven(root.resolve("seven"));
             tagExclusions(root.resolve("exclusions"));
             schemaSix(root.resolve("six"));
@@ -177,7 +234,7 @@ public final class StoreTest {
             Files.writeString(cfg,Files.readString(cfg).replace("experimentalTrading=true","experimentalTrading=false"));
             s=s.reload(id->true);
             if(s.canTrade()||s.market.budget()!=reserve)throw new AssertionError("pause");
-            Files.writeString(cfg,Files.readString(cfg).replace("experimentalTrading=false","experimentalTrading=true").replace("dailyCap=240","dailyCap=300"));
+            Files.writeString(cfg,Files.readString(cfg).replace("experimentalTrading=false","experimentalTrading=true").replace("dailyCap=480","dailyCap=300"));
             s=s.reload(id->true);
             if(!s.canTrade()||s.market.budget()!=reserve)throw new AssertionError("policy reload");
             for(int i=0;i<168;i++)s.market.tickMinute(10);s.save();var q=s.market.quote("minecraft:iron_ingot",64);if(q.accepted()!=64)throw new AssertionError("quote");
@@ -191,7 +248,7 @@ public final class StoreTest {
             s.checkpoint(false);restarted=MarketStore.open(root,x->true);if(restarted.quarantined()||!restarted.canTrade()||restarted.market.issued()!=0)throw new AssertionError("checkpoint");
             restarted.backup();if(!Files.exists(root.resolve("market.backup.bin")))throw new AssertionError("backup");
             Files.writeString(cfg,Files.readString(cfg)+"tag.test=VENDOR_BUYS,tagged,3,1,4,3,256,0\n");
-            restarted=restarted.reload(x->true,key->List.of("minecraft:iron_ingot","minecraft:beetroot"));
+            restarted=restarted.reload(x->true,key->List.of("minecraft:iron_ingot","test:tagged"));
             if(restarted.config.goods().stream().filter(g->g.sector().equals("tagged")).count()!=1)throw new AssertionError("tag overlap");
             var edit=restarted.settings();
             edit.setProperty("dailyCap","0");
@@ -199,26 +256,26 @@ public final class StoreTest {
             catch(IllegalArgumentException expected){}
             if(!restarted.settings().getProperty("dailyCap").equals("300"))throw new AssertionError("failed edit persisted");
             edit.setProperty("dailyCap","120");
-            edit.setProperty("good.minecraft:apple","VENDOR_BUYS,food");
-            var changed=restarted.edit(edit,x->true,k->List.of("minecraft:beetroot"));
+            edit.setProperty("good.test:extra","VENDOR_BUYS,food");
+            var changed=restarted.edit(edit,x->true,k->List.of("test:tagged"));
             changed.market.setPrice("bruzeconomy:market_display",55);changed.save();
-            changed=MarketStore.open(root,x->true,k->List.of("minecraft:beetroot"));
-            if(changed.market.views().stream().anyMatch(v->v.id().equals("minecraft:apple")))throw new AssertionError("early activation");
+            changed=MarketStore.open(root,x->true,k->List.of("test:tagged"));
+            if(changed.market.views().stream().anyMatch(v->v.id().equals("test:extra")))throw new AssertionError("early activation");
             for(int i=0;i<4;i++)changed.measure(0);
-            if(changed.market.views().stream().noneMatch(v->v.id().equals("minecraft:apple"))||changed.market.referencePrice("bruzeconomy:market_display")!=55||changed.market.ledger.claim(new UUID(0,1))!=q.total())throw new AssertionError("edit restart");
-            edit.remove("good.minecraft:apple");
-            changed=changed.edit(edit,x->true,k->List.of("minecraft:beetroot"));
+            if(changed.market.views().stream().noneMatch(v->v.id().equals("test:extra"))||changed.market.referencePrice("bruzeconomy:market_display")!=55||changed.market.ledger.claim(new UUID(0,1))!=q.total())throw new AssertionError("edit restart");
+            edit.remove("good.test:extra");
+            changed=changed.edit(edit,x->true,k->List.of("test:tagged"));
             for(int i=0;i<4;i++)changed.measure(0);
-            if(changed.market.views().stream().anyMatch(v->v.id().equals("minecraft:apple")))throw new AssertionError("remove");
+            if(changed.market.views().stream().anyMatch(v->v.id().equals("test:extra")))throw new AssertionError("remove");
             UUID player=new UUID(0,1);
             long issued=changed.market.ledger.issued();
             var tx=changed.prepare(player,null,0,"withdraw=1");
             changed.stage(tx,false);
-            var crash=MarketStore.open(root,x->true,k->List.of("minecraft:beetroot"));
+            var crash=MarketStore.open(root,x->true,k->List.of("test:tagged"));
             if(!crash.quarantined()||crash.market.ledger.claim(player)!=issued)throw new AssertionError("ambiguous bank credit");
             changed.market.ledger.withdraw(player,1);
             changed.complete(tx);
-            crash=MarketStore.open(root,x->true,k->List.of("minecraft:beetroot"));
+            crash=MarketStore.open(root,x->true,k->List.of("test:tagged"));
             if(!crash.quarantined()||crash.market.ledger.claim(player)!=issued-Market.UNIT||crash.market.ledger.issued()!=issued)
                 throw new AssertionError("withdrawal replay");
             System.out.println("PASS: store, prepare/restart, applied/restart, checkpoint and backup");

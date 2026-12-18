@@ -36,32 +36,7 @@ public final class Market {
     public record Quote(long revision,String id,Direction direction,int requested,int accepted,long total){}
     public record View(String id,Direction direction,String sector,double marginal,int remaining,long volume,
                        double items,double currency,double hourlyDemand){}
-    public static List<Good> defaults(){return List.of(
-        new Good("bruzfactions:claimblock",Direction.VENDOR_SELLS,"territory",16,4,80,144,256,1),
-        new Good("bruzfactions:large_claimblock",Direction.VENDOR_SELLS,"territory",480,120,2400,3600,1920,25),
-        new Good("bruzterrain:prospector",Direction.VENDOR_SELLS,"exploration",80,16,400,14400,320,0),
-        new Good("bruzeconomy:market_display",Direction.VENDOR_SELLS,"information",48,16,160,14400,256,0),
-        new Good("tacz:glock_17",Direction.VENDOR_SELLS,"equipment",128,64,256,18000,512,0),
-        new Good("tacz:ak47",Direction.VENDOR_SELLS,"equipment",320,192,800,28800,1280,0),
-        resource("minecraft:iron_ingot","metals"),
-        resource("minecraft:copper_ingot","metals"),
-        resource("create:zinc_ingot","metals"),
-        resource("create:brass_ingot","components"),
-        resource("create:precision_mechanism","components"),
-        resource("minecraft:wheat","agriculture"),
-        resource("minecraft:carrot","agriculture"),
-        resource("minecraft:coal","fuel"),
-        resource("minecraft:glass","construction"),
-        resource("minecraft:redstone","electrical"),
-        resource("minecraft:gold_ingot","metals"),
-        resource("minecraft:diamond","specialist"),
-        resource("minecraft:paper","agriculture"),
-        resource("minecraft:brick","construction"),
-        resource("minecraft:blaze_powder","fuel"),
-        resource("create:electron_tube","electrical"),
-        resource("create:sturdy_sheet","components"),
-        resource("create:andesite_alloy","construction"),
-        resource("minecraft:quartz","specialist"));}
+    public static List<Good> defaults(){return DefaultCatalogue.goods();}
     // Keep saved shop prices. Only an operator may change them.
     private static final class Shop {
         double price;

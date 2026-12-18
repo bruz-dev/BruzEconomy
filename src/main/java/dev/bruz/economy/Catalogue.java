@@ -41,11 +41,21 @@ final class Catalogue {
     private static ItemStack variant(ResourceLocation id) throws ReflectiveOperationException {
         if(!ModList.get().isLoaded("tacz"))return ItemStack.EMPTY;
         var api=Class.forName("com.tacz.guns.api.TimelessAPI");
-        if(((Optional<?>)api.getMethod("getCommonGunIndex",ResourceLocation.class).invoke(null,id)).isEmpty())
-            return ItemStack.EMPTY;
+        var index=(Optional<?>)api.getMethod("getCommonGunIndex",ResourceLocation.class).invoke(null,id);
+        if(index.isEmpty())return ItemStack.EMPTY;
+        Object gunIndex=index.get();
+        Object data=gunIndex.getClass().getMethod("getGunData").invoke(gunIndex);
+        List<?> modes=(List<?>)data.getClass().getMethod("getFireModeSet").invoke(data);
+        if(modes.isEmpty())return ItemStack.EMPTY;
         var type=Class.forName("com.tacz.guns.api.item.builder.GunItemBuilder");
         Object builder=type.getMethod("create").invoke(null);
         type.getMethod("setId",ResourceLocation.class).invoke(builder,id);
+        var mode=Class.forName("com.tacz.guns.api.item.gun.FireMode");
+        type.getMethod("setFireMode",mode).invoke(builder,modes.getFirst());
+        // Match the default pack's own built-in virtual attachments, but deliver empty guns.
+        var attachments=Class.forName("com.tacz.guns.util.DefaultGunAttachments");
+        type.getMethod("putAllVirtualAttachment",EnumMap.class)
+            .invoke(builder,attachments.getMethod("defaults",ResourceLocation.class).invoke(null,id));
         return (ItemStack)type.getMethod("build",HolderLookup.Provider.class)
                 .invoke(builder,BruzEconomy.server.registryAccess());
     }
