@@ -157,7 +157,33 @@ public final class CoreTest {
         check(m.ledger.claim(ALICE)-reserve<=tiny);
         conservation(m);
     }
+    static void catalogueQuery(){
+        check(CatalogueQuery.matches(" MeTaLs ","Iron Ingot","minecraft:iron_ingot","metals"));
+        check(CatalogueQuery.matches("minecraft:iron_ingot","Iron Ingot","minecraft:iron_ingot","metals"));
+        check(CatalogueQuery.matches("iron ingot","Iron Ingot","minecraft:iron_ingot","metals"));
+        check(CatalogueQuery.matches("metals iron","Iron Ingot","minecraft:iron_ingot","metals"));
+        check(!CatalogueQuery.matches("metals gold","Iron Ingot","minecraft:iron_ingot","metals"));
+        check(CatalogueQuery.matches("category:metals","Iron Ingot","minecraft:iron_ingot","metals"));
+        check(!CatalogueQuery.matches("category:metals","Metals Guide","test:metals_guide","information"));
+        check(CatalogueQuery.matches("category:advanced tech","Gear","test:gear","advanced_tech"));
+        check(CatalogueQuery.matches("advanced tech gear","Gear","test:gear","advanced-tech"));
+        check(CatalogueQuery.matches("uncategorised","Gear","test:gear",""));
+        check(CatalogueQuery.matches("  ","Gear","test:gear","general"));
+        record Listing(String id,String name,String category){}
+        var listings=List.of(
+            new Listing("test:z","Apple","metals"),
+            new Listing("test:c","Coal","fuel"),
+            new Listing("test:b","Apple","Metals"),
+            new Listing("test:a","Zinc","metals"),
+            new Listing("test:d","Diamond","specialist"));
+        var sorted=listings.stream().sorted(CatalogueQuery.byCategory(Listing::category,Listing::name,Listing::id))
+            .map(Listing::id).toList();
+        check(sorted.equals(List.of("test:c","test:b","test:z","test:a","test:d")));
+        check(listings.stream().sorted(CatalogueQuery.byName(Listing::name,Listing::id)).findFirst().orElseThrow().id().equals("test:b"));
+    }
+
     public static void main(String[] args)throws Exception{
+        catalogueQuery();
         extremePrices();
         horizons();
         clearing();trends();

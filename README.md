@@ -1,4 +1,4 @@
-# BruzEconomy 0.3.1 beta
+# BruzEconomy 0.3.2 beta
 
 A physical exchange for Minecraft 1.21.1. Bring goods to the counting house, compete for resource budgets, then spend spurs on strategic goods. The **Market Broker** shows the same live prices in a factory or home. You still travel to the exchange to trade.
 
@@ -11,7 +11,7 @@ _Studio render of the shipped meshes and textures. Lighting differs in Minecraft
 1. Get the **bruzeconomy-development** artifact from a successful [master build](https://github.com/bruz-dev/BruzEconomy/actions/workflows/build.yml?query=branch%3Amaster). Extract the JAR into the server and client mods folders. Use Java 21, NeoForge 21.1.268, Create 6.0.10 and Create Numismatics 1.1.0+neoforge-mc1.21.1.
 2. Recipe exclusions are built in. When upgrading, remove the old BruzEconomy progression script from the server. Review [pack checks](docs/STATUS.md) and back up the world.
 3. In Creative, find the vendor and Market Broker in Functional Blocks. Place the vendor wherever players can interact. Break it in Creative to remove it. Test spawn and faction permissions as a guest.
-4. Open either terminal. **Sell** lists goods the exchange accepts. **Buy** lists goods it supplies. Search by name or ID and sort by name or price. Hover for the category and price. Sell also shows submissions and the payout countdown. Open **?** for a guide.
+4. Open either terminal. **Sell** lists goods the exchange accepts. **Buy** lists goods it supplies. Search by name, ID or category (e.g. `metals`, `rifles`, `metals iron`, or `category:metals` for category-only search). Click the sort control to cycle Name, Price ↓, Price ↑ and Category A–Z (then item name). Hover for the category and price. Sell also shows submissions and the payout countdown. Open **?** for a guide.
 5. At the vendor, choose a quantity. **Submit** permanently hands over the goods. The estimate can fall as other players submit, or rise with new funding. Hover over the estimate for the pool and past results. At payout, each supplier receives their fraction of the total units delivered times that item's reserve. A sole supplier can capture the entire accumulated reserve.
 6. Hover over **Withdraw** to see your claim. Click to move whole Spurs to your personal Numismatics account. Fractions carry over. Purchases debit the bank at fixed, operator-set prices. Keep all six starter denominations at zero.
 

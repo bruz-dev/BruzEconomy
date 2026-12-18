@@ -56,17 +56,47 @@ public final class ScreenSmoke {
             menu.receivedAt=System.nanoTime();
             var screen=new ExchangeScreen(menu,inv,Component.literal(counter?"Bruz Central Exchange":"The Market Broker"));
             screen.init(mc,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight());
+            int left=(mc.getWindow().getGuiScaledWidth()-208)/2,top=(mc.getWindow().getGuiScaledHeight()-160)/2;
+            var search=screen.children().stream().filter(widget->widget instanceof net.minecraft.client.gui.components.EditBox box&&box.visible)
+                .map(widget->(net.minecraft.client.gui.components.EditBox)widget).findFirst().orElseThrow();
+            // Category search works on both the vendor and read-only broker, and respects the active tab.
+            long metalCount=rows.stream().filter(r->r.sell()&&r.category().equals("metals")).count();
+            search.setValue("MeTaLs");
+            if(metalCount==0||screen.visible().size()!=metalCount||
+                screen.visible().stream().anyMatch(r->!r.sell()||!r.category().equals("metals")))
+                throw new AssertionError("Category search (sell)");
+            search.setValue("category:metals");
+            if(screen.visible().size()!=metalCount)throw new AssertionError("Category-only search");
+            search.setValue("metals iron");
+            if(screen.visible().isEmpty()||screen.visible().size()>=metalCount||
+                screen.visible().stream().anyMatch(r->!r.category().equals("metals")))
+                throw new AssertionError("Combined category/item search");
+            search.setValue("");
+            // Cycle the actual footer control through both existing price modes to Category.
+            for(int n=0;n<3;n++)screen.mouseClicked(left+30,top+141,0);
+            var categoryOrder=Comparator.comparing(Row::category,String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(r->r.icon().getHoverName().getString(),String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(Row::id);
+            if(!screen.visible().equals(rows.stream().filter(Row::sell).sorted(categoryOrder).toList()))
+                throw new AssertionError("Category sort (sell)");
+            screen.mouseClicked(left+65,top+34,0);
+            if(!screen.visible().equals(rows.stream().filter(r->!r.sell()).sorted(categoryOrder).toList()))
+                throw new AssertionError("Category sort (buy)");
+            search.setValue("relics");
+            long relicCount=rows.stream().filter(r->!r.sell()&&r.category().equals("relics")).count();
+            if(relicCount==0||screen.visible().size()!=relicCount||
+                screen.visible().stream().anyMatch(r->r.sell()||!r.category().equals("relics")))
+                throw new AssertionError("Category search (buy)");
+            screen.mouseClicked(left+30,top+34,0);
+            search.setValue("");
+            screen.mouseScrolled(0,0,0,-1);
             if(counter){
-                // The expanded list spans several pages: use the real search field instead of
-                // assuming iron happens to appear on the first page.
-                var search=screen.children().stream().filter(widget->widget instanceof net.minecraft.client.gui.components.EditBox box&&box.visible)
-                    .map(widget->(net.minecraft.client.gui.components.EditBox)widget).findFirst().orElseThrow();
+                // A search after paging must return to the first page and permit selection.
                 search.setValue("minecraft:iron_ingot");
                 screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+20,
                         (mc.getWindow().getGuiScaledHeight()-160)/2+52,0);
                 var quantity=screen.children().stream().filter(widget->widget instanceof net.minecraft.client.gui.components.EditBox box&&box.visible)
                     .map(widget->(net.minecraft.client.gui.components.EditBox)widget).findFirst().orElseThrow();
-                int left=(mc.getWindow().getGuiScaledWidth()-208)/2,top=(mc.getWindow().getGuiScaledHeight()-160)/2;
                 screen.mouseClicked(left+188,top+12,0);
                 screen.mouseScrolled(0,0,0,3);
                 if(!quantity.getValue().equals("1"))throw new AssertionError("Guide changed quantity");

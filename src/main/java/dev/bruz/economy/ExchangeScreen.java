@@ -2,6 +2,7 @@ package dev.bruz.economy;
 
 import dev.bruz.economy.ExchangeNetwork.*;
 import dev.bruz.economy.core.Market;
+import dev.bruz.economy.core.CatalogueQuery;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -41,11 +42,11 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     @Override protected void init() {
         super.init();
         String previous=search==null?"":search.getValue();
-        search=new EditBox(font,leftPos+104,topPos+31,87,11,Component.literal("Search"));
+        search=new EditBox(font,leftPos+104,topPos+31,87,11,Component.literal("Search items and categories"));
         search.setBordered(false);
         search.setTextColor(CREAM);
-        search.setHint(Component.literal("Search"));
-        search.setMaxLength(32);
+        search.setHint(Component.literal("Item/category"));
+        search.setMaxLength(160);
         search.setValue(previous);
         search.setResponder(s->reset());
         addRenderableWidget(search);
@@ -82,16 +83,19 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         }
         return count;
     }
-    private List<Row> visible(){
+    // Package-visible for UI smoke tests of search, sort and tab changes.
+    List<Row> visible(){
         if(menu.board==null)return List.of();
-        String key=search.getValue().strip().toLowerCase(Locale.ROOT);
+        String key=search.getValue();
+        Comparator<Row> names=CatalogueQuery.byName(ExchangeScreen::name,Row::id);
         Comparator<Row> order=switch(sort){
-            case 1->Comparator.comparingDouble(Row::price).reversed();
-            case 2->Comparator.comparingDouble(Row::price);
-            default->Comparator.comparing(ExchangeScreen::name,String.CASE_INSENSITIVE_ORDER);
+            case 1->Comparator.comparingDouble(Row::price).reversed().thenComparing(names);
+            case 2->Comparator.comparingDouble(Row::price).thenComparing(names);
+            case 3->CatalogueQuery.byCategory(Row::category,ExchangeScreen::name,Row::id);
+            default->names;
         };
         return menu.board.rows().stream().filter(r->r.sell()==(tab==0))
-            .filter(r->key.isEmpty()||(name(r)+" "+r.id()).toLowerCase(Locale.ROOT).contains(key))
+            .filter(r->CatalogueQuery.matches(key,name(r),r.id(),r.category()))
             .sorted(order).toList();
     }
     private static boolean over(int x,int y,int a,int b,int w,int h){return x>=a&&x<a+w&&y>=b&&y<b+h;}
@@ -101,7 +105,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     private void right(GuiGraphics g,String s,int x,int y,int c){text(g,s,x-font.width(s),y,c);}
     private String fit(String s,int width){return ExchangeStyle.fit(font,s,width);}
     private static final int SIZE=32;
-    private static final String[] SORT={"Name","Price ↓","Price ↑"};
+    private static final String[] SORT={"Name","Price ↓","Price ↑","Category"};
     private boolean quoted(Board b){
         return b!=null&&selected.equals(b.selected())&&quantity==b.requested();
     }
@@ -172,6 +176,8 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     }
     private void grid(GuiGraphics g,List<Row> rows,int x,int y){
         ExchangeStyle.search(g,92,27,search.isFocused()||over(x,y,92,27,105,16));
+        if(!search.isFocused()&&over(x,y,92,27,105,16))
+            tip("Search items or categories","Try metals, rifles, or metals iron.","category:metals searches only categories.");
         control(g,10,27,39,"Sell",tab==0,x,y);
         control(g,50,27,39,"Buy",tab==1,x,y);
         int pages=Math.max(1,(rows.size()+SIZE-1)/SIZE);
@@ -192,7 +198,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         boolean payout=vendor&&tab==0;
         int sortWidth=payout?61:68;
         control(g,11,134,sortWidth,SORT[sort],false,x,y);
-        if(over(x,y,11,134,sortWidth,16))tip("Sort by "+SORT[sort]);
+        if(over(x,y,11,134,sortWidth,16))tip(sort==3?"Category A–Z, then item name":"Sort by "+SORT[sort],"Click to cycle: Name, Price ↓, Price ↑, Category.");
         if(payout){
             control(g,75,134,67,"Withdraw",menu.board!=null&&menu.board.claim()>=Market.UNIT,x,y);
             if(over(x,y,75,134,67,16))payoutTip();
