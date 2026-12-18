@@ -14,7 +14,7 @@ Run `/bruzeconomy admin` as a player with permission level 2. Use the mouse whee
 
 - **Sell** and **Buy** follow the player’s perspective. Use **+** to search registered items by display name or ID. Sell also accepts procurement tags. Give each resource a sector. Prices adjust automatically. For exclusive goods, enter the fixed price in whole Spurs per unit (1–1,000,000). Existing listings update immediately and persist across restarts; new listings activate at clearing. Removed resources retain dormant reserves. Change direction by removing and adding the item.
 - **Recipes** shows disabled rules. Use **+** to search loaded recipes, switch between recipe ID and output, or enter an exact ID. Select a blocked rule and confirm to restore it. An overlapping rule can still block the recipe. Output matching uses the declared result. Use ID for dynamic outputs. The vendor remains Creative-only.
-- **Policy** controls trading, activity funding, the clearing clock, budgets and trends. The last page corrects estimated currency stock without altering accounts. Use only after auditing the actual supply.
+- **Policy** controls trading, the clearing clock, global trends and the trend curve. Stock estimate corrects estimated currency stock without altering accounts. Use only after auditing the actual supply.
 
 Recipe edits reload server data, which can briefly interrupt gameplay. Rules persist in `<world>/bruzeconomy/recipes.txt` and are reapplied on startup and data reload. This covers recipes in the Minecraft recipe manager. Independent custom workstations, loot and scripted rewards may have other sources. On upgrade remove the old `kubejs/server_scripts/bruzeconomy_progression.js` if installed. BruzEconomy no longer needs KubeJS.
 
@@ -44,7 +44,7 @@ Schema 6 and 5 imports retain the money ledger, active time, item volumes, exclu
 
 ## Catalogue
 
-Use the desk or edit economy.properties while the server runs, then run `/bruzeconomy reload`. Explicit items beat tags. If two tags overlap, the lexically first key owns the item. Only resolved items count. Keep interchangeable resources in the same sector so adding variants cannot increase that sector's total allocation.
+Use the desk or edit economy.properties while the server runs, then run `/bruzeconomy reload`. Explicit items beat tags; an exclusion of the form `exclude.<id>=true` prevents tag expansion for that item unless it has an explicit listing. If two tags overlap, the lexically first key owns the item. Only resolved items count. Keep interchangeable resources in the same sector so adding variants cannot increase that sector's total allocation.
 
 ```properties
 good.minecraft\:iron_ingot=VENDOR_BUYS,metals
@@ -58,7 +58,9 @@ The vendor buys resources and sells exclusives. Exclusive rows give sector, star
 
 The server samples once per second. Movement or block interaction within 60 seconds counts. Creative, spectator, dead and fake players are excluded. The heuristic cannot prove human presence. Every 300 server ticks, measured player-seconds fund reserves. Offline time adds nothing. Online empty periods advance the clock. The countdown uses nominal server seconds, which can take longer under lag.
 
-Use **Policy → Budget groups** to inspect the next allocation. Group rows show baseline and trend-adjusted shares. Hover for the hourly amount or item details. Click a group to set its name, share and trend volatility. Move its listings and tags first to delete it. Click an item to change its weight and trend volatility. Use **Sell** to add, remove or move resources by sector name. The trading pause takes effect immediately. Budget, interval and catalogue changes wait for the current window to settle. Reopening the desk shows the latest queued settings.
+Open the standalone **Budget** tab to manage the next allocation as a spreadsheet. Click the main Spurs/player-hour amount to set total demand funding. Each category has a column: click **Allocation** to enter its configured percentage, **Target / h** to enter its pre-normalisation hourly amount (converted to a percentage of the main budget), or its name to rename it, edit volatility, or remove an empty category. **Effective / h** is the projected trend-adjusted funding; on compact screens this is in the category tooltip. Targets above the total budget continue to scale proportionally. Use **+ Category** to add a column, horizontal arrows or Shift+scroll to browse columns, and vertical arrows or scroll to browse items. The existing server limits of 512 categories and 512 catalogue entries still apply.
+
+Each column has **+ Item** to browse available stackable resources. Click an item to change its category, relative weight, trend enabled state or volatility, or remove it. Existing reserves are retained when an item is removed. For tag-backed items, a removal records an exclusion (`exclude.<id>=true`) so the tag cannot immediately re-add it; explicitly adding that item again overrides the exclusion. Use **Sell** to manage the underlying tag listings. Move or remove all items and tags before deleting a category. The trading pause takes effect immediately. Budget, interval and catalogue changes wait for the current window to settle. Reopening the desk shows the latest queued settings.
 
 ```properties
 hourlyRate=10

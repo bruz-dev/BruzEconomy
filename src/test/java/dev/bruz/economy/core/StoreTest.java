@@ -131,10 +131,41 @@ public final class StoreTest {
         if(store.market.ledger.claim(player)!=claim+reserve)
             throw new AssertionError("schema 7 settlement");
     }
+    static void tagExclusions(Path root)throws Exception{
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("economy.properties"),"""
+            experimentalTrading=true
+            baseline=0
+            dailyCap=240
+            group.metals=75
+            group.food=25
+            tag.test\\:ore=VENDOR_BUYS,metals
+            """);
+        java.util.function.Function<String,List<String>> tags=k->List.of("test:ore","test:second");
+        var store=MarketStore.open(root,x->true,tags);
+        if(store.config.goods().size()!=2)throw new AssertionError("tag expansion");
+        var props=store.settings();
+        props.setProperty("exclude.test:ore","true");
+        store=store.edit(props,x->true,tags);
+        if(store.draft.nodes().contains("test:ore"))throw new AssertionError("excluded tag resource still in draft");
+        store=MarketStore.open(root,x->true,tags);
+        if(store.config.goods().stream().anyMatch(g->g.id().equals("test:ore")))
+            throw new AssertionError("tag exclusion lost on restart");
+        for(int i=0;i<4;i++)store.measure(0);
+        if(store.market.views().stream().anyMatch(v->v.id().equals("test:ore")))
+            throw new AssertionError("tag exclusion not applied at clearing");
+        props=store.settings();
+        props.setProperty("good.test:ore","VENDOR_BUYS,food");
+        store=store.edit(props,x->true,tags);
+        if(store.config.goods().stream().noneMatch(g->g.id().equals("test:ore")&&g.sector().equals("food")))
+            throw new AssertionError("explicit item must override exclusion and move category");
+    }
+
     public static void main(String[] args)throws Exception{
         Path root=Files.createTempDirectory("bruz-test-");
         try{
             schemaSeven(root.resolve("seven"));
+            tagExclusions(root.resolve("exclusions"));
             schemaSix(root.resolve("six"));
             upgrade(root.resolve("old"));
             var s=MarketStore.open(root,id->true);if(!s.canTrade()||s.quarantined())throw new AssertionError("fresh world readiness");

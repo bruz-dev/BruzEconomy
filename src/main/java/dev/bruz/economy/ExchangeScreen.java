@@ -29,6 +29,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
 
     private Board waiting;
     private List<Component> tooltip;
+    private int tooltipAccent=GOLD;
 
     public ExchangeScreen(TerminalMenu menu,Inventory inventory,Component title) {
         super(menu,inventory,title);
@@ -49,8 +50,9 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         search.setValue(previous);
         search.setResponder(s->reset());
         addRenderableWidget(search);
-        amount=new EditBox(font,leftPos+83,topPos+79,42,12,Component.literal("Quantity"));
+        amount=new EditBox(font,leftPos+83,topPos+84,42,12,Component.literal("Quantity"));
         amount.setBordered(false);
+        amount.setTextColor(CREAM);
         amount.setMaxLength(4);
         amount.setFilter(s->s.isEmpty() || s.matches("[0-9]{1,4}") && Integer.parseInt(s)<=Market.MAX_ORDER);
         amount.setValue(Integer.toString(quantity));
@@ -95,7 +97,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
             .sorted(order).toList();
     }
     private static boolean over(int x,int y,int a,int b,int w,int h){return x>=a&&x<a+w&&y>=b&&y<b+h;}
-    private void tip(String... lines){tooltip=Arrays.stream(lines).<Component>map(Component::literal).toList();}
+    private void tip(String... lines){tooltipAccent=GOLD;tooltip=Arrays.stream(lines).<Component>map(Component::literal).toList();}
     private void art(GuiGraphics g,int x,int y,int u,int v,int w,int h){g.blit(ART,x,y,u,v,w,h,512,256);}
     private void text(GuiGraphics g,String s,int x,int y,int color){g.drawString(font,s,x,y,color,false);}
     private void center(GuiGraphics g,String s,int x,int y,int c){text(g,s,x-font.width(s)/2,y,c);}
@@ -128,16 +130,19 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         button(g,x,y,w,label,active,over(mx,my,x,y,w,16));
     }
     private void cellTip(Row row){
+        tooltipAccent=ExchangeStyle.accent(row.category());
         var lines=new ArrayList<Component>();
         lines.add(row.icon().getHoverName());
-        lines.add(Component.literal("§6"+decimal(row.price())+(row.sell()?" §eest. for one":" §espurs / unit")));
+        lines.add(ExchangeStyle.line(ExchangeStyle.label(row.category()),tooltipAccent));
+        lines.add(ExchangeStyle.line((row.sell()?"Est. / unit   ":"Price / unit   ")+decimal(row.price())+" Spurs",GOLD));
         if(row.sell()){
-            if(row.remaining()==0)lines.add(Component.literal("§cDemand unavailable"));
-            lines.add(Component.literal("Clears in "+menu.board.seconds()+"s • final price varies"));
-            lines.add(Component.literal("Reserve "+spurs(row.reserve())+" • supplied "+row.supply()+" • yours "+row.mine()));
-            lines.add(Component.literal("Last price "+(row.last()<0?"—":decimal(row.last()))+" • your last "+row.settled()+" → "+spurs(row.earnings())));
-            lines.add(Component.literal("Your claim "+spurs(menu.board.claim())+" Spurs"));
-            lines.add(Component.literal("§7In inventory  §b"+String.format(Locale.ROOT,"%,d",held(row))));
+            lines.add(Component.literal("Demand pool   "+spurs(row.reserve())));
+            lines.add(Component.literal("Submitted   "+row.supply()+"  |  Yours "+row.mine()));
+            lines.add(Component.literal("In inventory   "+held(row)));
+            if(row.last()>=0)lines.add(Component.literal("Last price   "+decimal(row.last())+" Spurs"));
+            if(row.settled()>0)lines.add(Component.literal("Last payout   "+spurs(row.earnings())+" / "+row.settled()+" units"));
+            lines.add(ExchangeStyle.line(row.remaining()==0?"Demand unavailable":"Clears in "+menu.board.seconds()+"s · variable payout",
+                row.remaining()==0?0xffef9a8c:MUTED));
         }
         tooltip=lines;
     }
@@ -165,6 +170,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
             art(g,sx,sy,hot?372:348,118,22,20);
             if(!present)continue;
             Row row=rows.get(page*SIZE+i);
+            ExchangeStyle.slot(g,sx,sy,22,20,row.category(),hot);
             g.renderItem(row.icon(),sx+3,sy+2);
             if(row.remaining()==0)g.fill(sx+15,sy+15,sx+20,sy+17,0xffe16b4c);
             if(hot)cellTip(row);
@@ -186,44 +192,58 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     }
     private void order(GuiGraphics g,Row r,int x,int y){
         Board b=menu.board;
+        int accent=ExchangeStyle.accent(r.category());
         control(g,11,27,20,"<",false,x,y);
-        g.renderItem(r.icon(),38,27);
-        text(g,fit(name(r),134),59,31,CREAM);
-        if(r.sell()){
-            double estimate=r.reserve()/(double)Market.UNIT/(r.supply()+Math.max(1d,quantity));
-            center(g,fit("~"+decimal(estimate)+"/unit • final in "+b.seconds()+"s",182),104,48,GOLD);
-            center(g,fit("Pool "+spurs(r.reserve())+" • "+r.supply()+" in • "+r.mine()+" yours",182),104,60,CREAM);
-            if(over(x,y,12,44,184,28))cellTip(r);
-        }else{
-            center(g,decimal(r.price())+" spurs / unit",104,49,GOLD);
-            center(g,"Exchange exclusive",104,61,MUTED);
-        }
-        control(g,53,75,20,"-",false,x,y);
-        art(g,76,75,398,118,56,16);
-        control(g,135,75,20,"+",false,x,y);
-        control(g,159,75,34,"Max",false,x,y);
-        if(over(x,y,53,75,103,16))tip("Type, scroll or use ±","Shift ±16  ·  Ctrl ±64");
+        ExchangeStyle.slot(g,35,25,22,20,r.category(),false);
+        g.renderItem(r.icon(),39,27);
+        text(g,fit(name(r),137),61,26,CREAM);
+        text(g,fit(ExchangeStyle.label(r.category()),137),61,37,accent);
         boolean ready=quoted(b)&&!busy()&&!stale()&&b.funds()>=0;
         boolean can=ready&&b.accepted()>0&&(r.sell()?held(r)>=b.accepted():b.funds()>=b.total());
-        String note=stale()?"Stale":b.funds()<0?"Trading paused":quantity==0?"Enter quantity":
-            busy()?"...":!b.message().isEmpty()?b.message():!ready?"":b.accepted()==0?
-            (r.remaining()==0?(r.sell()?"Demand unavailable":"Settlement unavailable"):"Try more units"):!can?(r.sell()?"Not enough items":"Insufficient funds"):
-            b.accepted()<quantity?"Partial fill":"";
-        if(r.sell()&&can)note=r.reserve()==0?"Zero reserve • may pay 0":"Final price can fall • no returns";
-        center(g,fit(note,180),104,97,GOLD);
-        if(ready&&b.accepted()>0){
-            if(r.sell()){
-                long personal=dev.bruz.economy.core.Clearing.payout(r.reserve(),r.mine()+quantity,r.supply()+quantity);
-                center(g,fit("Est. "+spurs(b.total())+" • total "+spurs(personal),184),104,112,CREAM);
-                if(over(x,y,10,108,188,17))tip("New units ~"+spurs(b.total()),"Window total ~"+spurs(personal),
-                    "Supply can lower the price. Further funding can raise it.","Submissions are irreversible.");
-            }else center(g,b.accepted()+" of "+quantity+"  ·  "+b.total()+" spurs total",104,114,CREAM);
+        // Two separate metrics, with the estimate as the primary number.
+        ExchangeStyle.frame(g,11,47,116,30,ExchangeStyle.PANEL,ExchangeStyle.LINE);
+        ExchangeStyle.frame(g,130,47,67,30,ExchangeStyle.PANEL,ExchangeStyle.LINE);
+        String estimate=r.sell()?(ready&&b.accepted()>0?"~"+spurs(b.total()):"—"):decimal(r.price());
+        text(g,r.sell()?"Estimated payout":"Unit price",17,51,MUTED);
+        text(g,fit(estimate+" sp",105),17,64,GOLD);
+        text(g,r.sell()?"Clearing in":"Balance",136,51,MUTED);
+        text(g,r.sell()?b.seconds()+"s":fit(b.funds()+" sp",56),136,64,CREAM);
+        if(r.sell()&&over(x,y,11,47,116,30)) {
+            cellTip(r);
+            if(ready&&b.accepted()>0){
+                var details=new ArrayList<>(tooltip);
+                long personal=dev.bruz.economy.core.Clearing.payout(r.reserve(),r.mine()+b.accepted(),r.supply()+b.accepted());
+                details.add(Component.literal("Window total ~"+spurs(personal)+" Spurs"));
+                details.add(Component.literal("Final price may rise or fall."));
+                tooltip=details;
+            }
         }
-        String action=!ready?(r.sell()?"Estimate":"Quote"):r.sell()?"Submit":"Buy";
+        text(g,r.sell()?"Owned":"Qty",12,80,MUTED);
+        if(r.sell())text(g,fit(Integer.toString(held(r)),39),12,89,CREAM);
+        control(g,53,80,20,"-",false,x,y);
+        art(g,76,80,398,118,56,16);
+        control(g,135,80,20,"+",false,x,y);
+        control(g,159,80,34,"Max",false,x,y);
+        if(over(x,y,53,80,103,16))tip("Quantity","Type, scroll or use ±","Shift ±16 · Ctrl ±64");
+        String note=stale()?"Market data stale":b.funds()<0?"Trading paused":quantity==0?"Enter quantity":
+            !b.message().isEmpty()?b.message():busy()||!ready?"Calculating…":b.accepted()==0?
+            (r.remaining()==0?(r.sell()?"Demand unavailable":"Settlement unavailable"):"Try more units"):!can?(r.sell()?"Not enough items":"Insufficient funds"):
+            b.accepted()<quantity?"Partial fill: "+b.accepted()+" / "+quantity:"";
+        if(!note.isEmpty())center(g,fit(note,184),104,101,GOLD);
+        else if(r.sell())center(g,r.reserve()==0?"Zero reserve · may pay 0":"Final payout varies · no returns",104,101,MUTED);
         if(r.sell()){
-            control(g,11,132,67,payoutLabel(),menu.board!=null&&menu.board.claim()>=Market.UNIT,x,y);
+            text(g,"Claim",12,116,MUTED);
+            right(g,fit(spurs(b.claim())+" sp",128),196,116,CREAM);
+        }else if(ready&&b.accepted()>0){
+            text(g,"Total · "+b.accepted()+" units",12,116,MUTED);
+            right(g,fit(b.total()+" sp",78),196,116,GOLD);
+        }
+        String action=!ready?(r.sell()?"Estimate":"Quote"):r.sell()?"Submit "+b.accepted():"Buy "+b.accepted();
+        if(r.sell()){
+            control(g,11,132,67,payoutLabel(),b.claim()>=Market.UNIT,x,y);
             if(over(x,y,11,132,67,16))payoutTip();
             control(g,82,132,115,action,can,x,y);
+            if(over(x,y,82,132,115,16)&&ready&&can)tip("Submit "+b.accepted()+" items","Irreversible. Payout is calculated at clearing.");
         }else control(g,50,132,108,action,can,x,y);
     }
     @Override protected void renderBg(GuiGraphics g,float partial,int mx,int my){
@@ -257,13 +277,18 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         if(!selected.isEmpty()){
             if(over(x,y,11,27,20,16)||key==1){back();return true;}
             int step=hasControlDown()?64:hasShiftDown()?16:1;
-            if(over(x,y,53,75,20,16)||over(x,y,135,75,20,16))
+            if(over(x,y,53,80,20,16)||over(x,y,135,80,20,16))
                 amount.setValue(""+Math.clamp(quantity+(x<100?-step:step),1,Market.MAX_ORDER));
-            else if(over(x,y,159,75,34,16)){
+            else if(over(x,y,159,80,34,16)){
                 for(Row r:rows)if(r.id().equals(selected))
                     amount.setValue(""+Math.clamp(Math.min(r.remaining(),r.sell()?held(r):r.icon().getMaxStackSize()),1,Market.MAX_ORDER));
             }else if(tab==0&&over(x,y,11,132,67,16))withdraw();
-            else if(tab==0?over(x,y,82,132,115,16):over(x,y,50,132,108,16))request(quoted(menu.board));
+            else if(tab==0?over(x,y,82,132,115,16):over(x,y,50,132,108,16)){
+                Board b=menu.board;
+                if(!quoted(b))request(false);
+                else if(!busy()&&!stale()&&b.accepted()>0)
+                    for(Row r:rows)if(r.id().equals(selected)&&(r.sell()?held(r)>=b.accepted():b.funds()>=b.total()))request(true);
+            }
         }else if(over(x,y,10,27,79,16)){
             tab=x<50?0:1;search.setValue("");reset();
         }else if(vendor&&tab==0&&over(x,y,75,134,67,16))withdraw();
@@ -299,7 +324,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     @Override public boolean charTyped(char c,int mods){return getFocused() instanceof EditBox box&&box.charTyped(c,mods);}
     @Override protected void renderLabels(GuiGraphics g,int x,int y){}
     @Override public void render(GuiGraphics g,int mx,int my,float partial){
-        tooltip=null;super.render(g,mx,my,partial);
-        if(tooltip!=null)g.renderComponentTooltip(font,tooltip,mx,my);
+        tooltip=null;tooltipAccent=GOLD;super.render(g,mx,my,partial);
+        if(tooltip!=null)ExchangeStyle.tooltip(g,font,tooltip,mx,my,width,height,tooltipAccent);
     }
 }

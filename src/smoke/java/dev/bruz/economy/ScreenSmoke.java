@@ -40,7 +40,7 @@ public final class ScreenSmoke {
         var vendor=new TerminalMenu.Vendor(1,inv,null,null,BlockPos.ZERO);
         var display=new TerminalMenu.Display(2,inv,null,null,BlockPos.ZERO);
         var rows=dev.bruz.economy.core.Market.defaults().stream().filter(g->!g.id().startsWith("tacz:")&&!BruzEconomy.item(g.id()).equals(Items.AIR))
-            .map(g->new Row(g.id(),new ItemStack(BruzEconomy.item(g.id())),g.direction()==dev.bruz.economy.core.Market.Direction.VENDOR_BUYS,g.base(),128)).toList();
+            .map(g->new Row(g.id(),new ItemStack(BruzEconomy.item(g.id())),g.direction()==dev.bruz.economy.core.Market.Direction.VENDOR_BUYS,g.base(),128,g.sector())).toList();
         for(TerminalMenu menu:List.of(vendor,display)){
             boolean counter=menu==vendor;
             menu.board=new Board(menu.containerId,menu.session,1,System.currentTimeMillis(),false,
@@ -87,6 +87,19 @@ public final class ScreenSmoke {
         catch(IOException ex){throw new IllegalStateException(ex);}
         props.forEach((k,v)->settings.put(k.toString(),v.toString()));
         settings.put("stock","12480");
+        var budget=new dev.bruz.economy.core.Budget(props,dev.bruz.economy.core.Market.defaults(),240);
+        settings.put("hourlyRate",Double.toString(budget.daily/24d/dev.bruz.economy.core.Market.UNIT));
+        settings.put("assigned","100% allocated");
+        for(String node:budget.nodes()){
+            if(node.contains(":"))settings.put("weight."+node,Double.toString(budget.configured(node)));
+            else {
+                settings.put("group."+node,Double.toString(budget.configured(node)*100));
+                settings.put("demand."+node,Double.toString(budget.baseline(node)*budget.daily/24d/dev.bruz.economy.core.Market.UNIT));
+            }
+            settings.put("trend."+node,budget.trendSetting(node));
+        }
+        for(var g:dev.bruz.economy.core.Market.defaults())if(g.direction()==dev.bruz.economy.core.Market.Direction.VENDOR_BUYS)
+            settings.put("member."+g.id(),g.sector());
         for(var row:rows)settings.put("rate."+row.id(),Double.toString(row.price()));
         var icons=new java.util.TreeMap<String,ItemStack>();
         for(var row:rows)icons.put("good."+row.id(),row.icon());
@@ -94,7 +107,7 @@ public final class ScreenSmoke {
         int w=mc.getWindow().getGuiScaledWidth(),h=mc.getWindow().getGuiScaledHeight();
         desk.init(mc,w,h);
         var graphics=event.getGuiGraphics();
-        for(String name:List.of("admin","policy","pool")){
+        for(String name:List.of("admin","policy","budget","pool")){
             graphics.flush();RenderSystem.depthMask(true);
             org.lwjgl.opengl.GL11.glClear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT);
             graphics.fill(0,0,w,h,0xff221920);
@@ -102,9 +115,22 @@ public final class ScreenSmoke {
             try(var capture=Screenshot.takeScreenshot(mc.getMainRenderTarget())){
                 capture.writeToFile(new File(name+".png"));
             }catch(IOException ex){throw new IllegalStateException(ex);}
-            if(name.equals("admin"))desk.mouseClicked((w-208)/2+174,(h-160)/2+34,0);
-            if(name.equals("policy")){
-                desk.mouseClicked((w-208)/2+20,(h-160)/2+34,0);
+            if(name.equals("admin"))desk.mouseClicked((w-208)/2+139,(h-160)/2+34,0);
+            if(name.equals("policy"))desk.mouseClicked((w-208)/2+180,(h-160)/2+34,0);
+            if(name.equals("budget")){
+                int sw=Math.max(208,Math.min(w-16,780)),sh=Math.max(160,Math.min(h-16,430));
+                int sx=(w-sw)/2,sy=(h-sh)/2,lineH=sh>=220?17:12;
+                desk.mouseClicked(sx+76,sy+66+lineH+3,0);
+                if(desk.children().stream().noneMatch(widget->widget instanceof net.minecraft.client.gui.components.EditBox))
+                    throw new AssertionError("Budget allocation cell is not editable");
+                desk.keyPressed(256,0,0);
+                desk.render(graphics,0,0,0);
+                desk.mouseClicked(sx+76,sy+66+2*lineH+3,0);
+                if(desk.children().stream().noneMatch(widget->widget instanceof net.minecraft.client.gui.components.EditBox))
+                    throw new AssertionError("Budget demand cell is not editable");
+                desk.keyPressed(256,0,0);
+                desk.render(graphics,0,0,0);
+                desk.mouseClicked(sx+20,sy+34,0);
                 desk.render(graphics,0,0,0);
                 desk.mouseClicked((w-208)/2+20,(h-160)/2+50,0);
             }

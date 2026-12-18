@@ -29,7 +29,7 @@ final class Admin {
             p.icons.forEach((k,v)->{b.writeUtf(k,256);ItemStack.STREAM_CODEC.encode(b,v);});
         },b->{
             UUID token=b.readUUID();String message=b.readUtf(128);int n=b.readVarInt();
-            if(n<0||n>4096)throw new IllegalArgumentException("Panel size");
+            if(n<0||n>8192)throw new IllegalArgumentException("Panel size");
             var map=new TreeMap<String,String>();
             for(int i=0;i<n;i++)map.put(b.readUtf(256),b.readUtf(512));
             int count=b.readVarInt();
@@ -77,7 +77,10 @@ final class Admin {
             values.put("trend."+node,budget.trendSetting(node));
             double base=budget.baseline(node),effective=projected.get(node);
             String info=String.format(Locale.ROOT,"%.2f%% → %.2f%%",base*100,effective*100);
-            if(group)info+=String.format(Locale.ROOT," • %.4f/h",effective*budget.daily/24/Market.UNIT);
+            if(group){
+                info+=String.format(Locale.ROOT," • %.4f/h",effective*budget.daily/24/Market.UNIT);
+                values.put("demand."+node,Double.toString(effective*budget.daily/24/Market.UNIT));
+            }
             else{
                 var ledger=store.market.ledger;
                 info+=String.format(Locale.ROOT," • reserve %.6f • in %d • last %s",
@@ -88,6 +91,10 @@ final class Admin {
         for(var g:store.config.goods())if(g.direction()==Market.Direction.VENDOR_BUYS)
             values.put("member."+g.id(),g.sector().toLowerCase(Locale.ROOT));
         Map<String,ItemStack> icons=new TreeMap<>();
+        for(var good:store.config.goods()){
+            ItemStack stack=Catalogue.stack(good.id());
+            if(!stack.isEmpty())icons.put("good."+good.id(),stack);
+        }
         for(var v:store.market.views()){
             if(v.direction()==Market.Direction.VENDOR_SELLS)values.put("rate."+v.id(),Double.toString(store.market.referencePrice(v.id())));
             String key="good."+v.id();
@@ -158,7 +165,26 @@ final class Admin {
                 }
                 store.save();
             }else{
-                if(key.startsWith("group.")||key.startsWith("trend.")){
+                if(key.startsWith("member.")){
+                    String id=key.substring(7);
+                    if(!store.draft.nodes().contains(id)||!id.contains(":"))
+                        throw new IllegalArgumentException("Unknown procurement item");
+                    if(value.isEmpty()){
+                        // A tag may otherwise silently re-add the item at the next reload.
+                        props.remove("good."+id);
+                        props.setProperty("exclude."+id,"true");
+                    }else{
+                        String[] fields=value.split(",",-1);
+                        if(fields.length!=4)throw new IllegalArgumentException("Use group,weight,enabled,volatility");
+                        String group=fields[0].strip().toLowerCase(Locale.ROOT);
+                        if(group.contains(":")||!store.draft.nodes().contains(group))
+                            throw new IllegalArgumentException("Choose an existing category");
+                        props.setProperty("good."+id,"VENDOR_BUYS,"+group);
+                        props.remove("exclude."+id);
+                        props.setProperty("weight."+id,fields[1]);
+                        props.setProperty("trend."+id,String.join(",",fields[2],fields[3]));
+                    }
+                }else if(key.startsWith("group.")||key.startsWith("trend.")){
                     String old=key.substring(6);
                     if(key.startsWith("trend.")){
                         if(!store.draft.nodes().contains(old))throw new IllegalArgumentException("Unknown node");
@@ -205,7 +231,11 @@ final class Admin {
                     String id=key.substring(key.indexOf('.')+1);
                     if(id.length()>128||!ResourceLocation.parse(id).toString().equals(id))
                         throw new IllegalArgumentException("Use namespace:path");
-                    if(value.isEmpty())props.remove(key);
+                    if(value.isEmpty()){
+                        props.remove(key);
+                        if(key.startsWith("good.")&&store.draft.nodes().contains(id))
+                            props.setProperty("exclude."+id,"true");
+                    }
                     else{
                         if(key.startsWith("good.")){
                             if(!new Catalogue().resolve(id))throw new IllegalArgumentException("Unknown item");
@@ -213,6 +243,7 @@ final class Admin {
                                 throw new IllegalArgumentException("Use a stackable item");
                         }else if(Catalogue.tag(id).isEmpty())throw new IllegalArgumentException("Unknown or empty tag");
                         props.setProperty(key,value);
+                        if(key.startsWith("good."))props.remove("exclude."+id);
                     }
                 }else throw new IllegalArgumentException("Unknown setting");
                 var catalogue=new Catalogue();

@@ -91,7 +91,8 @@ public final class MarketStore {
         for(String k:new TreeSet<>(p.stringPropertyNames()))if(k.startsWith("tag.")){
             String row=required(p,k);
             if(!row.startsWith("VENDOR_BUYS,"))throw new IOException("Tags support procurement only");
-            for(String id:tags.apply(k.substring(4)))p.putIfAbsent("good."+id,row);
+            for(String id:tags.apply(k.substring(4)))
+                if(!"true".equals(p.getProperty("exclude."+id)))p.putIfAbsent("good."+id,row);
         }
         List<Market.Good> goods=new ArrayList<>();for(String k:new TreeSet<>(p.stringPropertyNames()))if(k.startsWith("good.")){
             String id=k.substring(5);

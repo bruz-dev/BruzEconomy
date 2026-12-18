@@ -29,28 +29,31 @@ final class ExchangeNetwork {
     }
 
     record Row(String id,ItemStack icon,boolean sell,double price,int remaining,long reserve,long supply,
-               long mine,double last,long settled,long earnings) {
+               long mine,double last,long settled,long earnings,String category) {
         Row(String id,ItemStack icon,boolean sell,double price,int remaining){
-            this(id,icon,sell,price,remaining,0,0,0,-1,0,0);
+            this(id,icon,sell,price,remaining,"general");
+        }
+        Row(String id,ItemStack icon,boolean sell,double price,int remaining,String category){
+            this(id,icon,sell,price,remaining,0,0,0,-1,0,0,category);
         }
         static Row from(Market.View v,Market m,UUID player){
             boolean sell=v.direction()==Market.Direction.VENDOR_BUYS;
             String id=v.id();
-            if(!sell)return new Row(id,Catalogue.stack(id),false,v.marginal(),v.remaining());
+            if(!sell)return new Row(id,Catalogue.stack(id),false,v.marginal(),v.remaining(),v.sector());
             var ledger=m.ledger;
             var result=ledger.last(id,player);
             return new Row(id,Catalogue.stack(id),true,v.marginal(),v.remaining(),ledger.reserve(id),
-                ledger.total(id),ledger.personal(id,player),ledger.price(id),result.quantity(),result.paid());
+                ledger.total(id),ledger.personal(id,player),ledger.price(id),result.quantity(),result.paid(),v.sector());
         }
         void write(RegistryFriendlyByteBuf b){
             b.writeUtf(id,128);ItemStack.STREAM_CODEC.encode(b,icon);b.writeBoolean(sell);
             b.writeDouble(price);b.writeInt(remaining);
             b.writeLong(reserve);b.writeLong(supply);b.writeLong(mine);
-            b.writeDouble(last);b.writeLong(settled);b.writeLong(earnings);
+            b.writeDouble(last);b.writeLong(settled);b.writeLong(earnings);b.writeUtf(category,32);
         }
         static Row read(RegistryFriendlyByteBuf b){
             return new Row(b.readUtf(128),ItemStack.STREAM_CODEC.decode(b),b.readBoolean(),b.readDouble(),b.readInt(),
-                b.readLong(),b.readLong(),b.readLong(),b.readDouble(),b.readLong(),b.readLong());
+                b.readLong(),b.readLong(),b.readLong(),b.readDouble(),b.readLong(),b.readLong(),b.readUtf(32));
         }
     }
 
@@ -84,7 +87,7 @@ final class ExchangeNetwork {
     }
 
     static void register(RegisterPayloadHandlersEvent event) {
-        var registrar=event.registrar("7");
+        var registrar=event.registrar("8");
         Admin.register(registrar);
         registrar.playToServer(Order.TYPE,Order.CODEC,(order,ctx)->{
             if(ctx.player() instanceof ServerPlayer p && p.containerMenu instanceof TerminalMenu.Vendor menu)

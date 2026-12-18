@@ -16,15 +16,19 @@ import java.util.function.Consumer;
 final class AdminScreen extends Screen {
     private static final ResourceLocation ART=ResourceLocation.fromNamespaceAndPath("bruzeconomy","textures/gui/exchange.png");
     private static final int GOLD=0xfff7cf80,CREAM=0xffffedd0,MUTED=0xffc29b83,INK=0xff43231b;
-    private static final String[] TABS={"Sell","Buy","Recipes","Policy"};
+    private static final String[] TABS={"Sell","Buy","Recipes","Policy","Budget"};
     private static final String[] LABELS={"Trading","Spurs / hour","Clear seconds","Trends",
         "Trend curve","Stock estimate"};
     private static final String[] HINTS={"Allow players to trade","Per active player-hour • up to 6 decimals","15 to 3600 • multiples of 15",
         "Enable or freeze all trends","Edit horizon weights","Ledger correction only. No bank transfer"};
-    private enum Mode { LIST, PICK, POOL, FIELD, RULE, REMOVE, CUSTOM, BUDGET, NODE, CURVE }
+    private enum Mode { LIST, PICK, POOL, FIELD, RULE, REMOVE, CUSTOM, BUDGET, NODE, CELL, MEMBER_REMOVE, CURVE }
     private double[] weights;
     private int drag=-1;
-    private final List<String> nodes=new ArrayList<>();
+    private final List<String> groups=new ArrayList<>();
+    private final Map<String,List<String>> members=new TreeMap<>();
+    private int sheetWidth,sheetHeight,column,row,tipAccent=GOLD;
+    private String addGroup="",cellKind="";
+    private boolean sheetFlow(){return tab==4;}
     private record Entry(String key,ItemStack icon,String name){}
     private record Hit(int x,int y,int w,int h,Runnable action){
         boolean contains(int u,int v){return u>=x&&v>=y&&u<x+w&&v<y+h;}
@@ -42,19 +46,22 @@ final class AdminScreen extends Screen {
     void update(Admin.Panel data){
         panel=data;busy=false;
         if(data.notice().equals("Queued")){
-            if(mode==Mode.NODE)budget();else browse(tab);
+            if(sheetFlow())budget();else browse(tab);
         }
         if(data.notice().equals("Saved")||data.notice().equals("Recipes updated")||data.notice().equals("Settings changed")||data.notice().equals("Stock changed"))browse(tab);
         notice=data.notice();
     }
     @Override public boolean isPauseScreen(){return false;}
-    @Override protected void init(){left=(width-208)/2;top=(height-160)/2;layout();}
+    @Override protected void init(){layout();}
     private void browse(int next){
-        tab=next;page=0;query="";notice="";mode=Mode.LIST;layout();
+        tab=next;page=0;query="";notice="";addGroup="";
+        if(next==4){column=row=0;budget();return;}
+        mode=Mode.LIST;layout();
     }
     private void back(){
-        if(mode==Mode.LIST){onClose();return;}
-        if(mode==Mode.NODE){budget();return;}
+        if(mode==Mode.LIST||mode==Mode.BUDGET){onClose();return;}
+        if(mode==Mode.MEMBER_REMOVE){mode=Mode.NODE;layout();return;}
+        if(sheetFlow()){budget();return;}
         if(mode==Mode.REMOVE){mode=Mode.POOL;layout();return;}
         if(mode==Mode.FIELD&&key.startsWith("rate.")){key="good."+key.substring(5);mode=Mode.POOL;layout();return;}
         browse(tab);
@@ -71,18 +78,28 @@ final class AdminScreen extends Screen {
         box.setResponder(setter);addRenderableWidget(box);
     }
     private void layout(){
+        sheetWidth=Math.max(208,Math.min(width-16,780));
+        sheetHeight=Math.max(160,Math.min(height-16,430));
+        if(mode==Mode.BUDGET)clampSheet();
+        left=(width-(mode==Mode.BUDGET?sheetWidth:208))/2;
+        top=(height-(mode==Mode.BUDGET?sheetHeight:160))/2;
         clearWidgets();setFocused(null);hits.clear();
         if(mode==Mode.NODE){
             if(key.startsWith("group.")){
                 input(18,59,94,32,"Group",draft[0],v->draft[0]=v.strip());
                 input(132,59,54,24,"Share %",draft[1],v->draft[1]=v.strip());
-            }else input(18,59,104,24,"Item weight",draft[1],v->draft[1]=v.strip());
+            }else{
+                input(18,59,86,32,"Category",draft[0],v->draft[0]=v.strip());
+                input(124,59,62,24,"Weight",draft[1],v->draft[1]=v.strip());
+            }
             input(18,98,104,18,"Volatility %",draft[3],v->draft[3]=v.strip());
+        }else if(mode==Mode.CELL){
+            input(24,82,160,28,"Value",value,v->value=v.strip());
         }else if(mode==Mode.PICK||mode==Mode.LIST&&tab!=3){
             entries=buildEntries();filter();
             input(26,138,86,128,"Search",query,s->{query=s;page=0;filter();});
         }else if(mode==Mode.POOL){
-            if(tab==0)input(20,65,75,32,"Sector",draft[1],s->draft[1]=s.strip());
+            if(tab==0||sheetFlow())input(20,65,160,32,"Category",draft[1],s->draft[1]=s.strip());
             else input(24,65,160,7,"Fixed price",draft[2],s->draft[2]=s.strip());
         }else if((mode==Mode.FIELD&&!toggle())||mode==Mode.CUSTOM)
             input(24,82,160,mode==Mode.CUSTOM?150:28,mode==Mode.CUSTOM?"namespace:path":"Value",value,s->value=s.strip());
@@ -119,8 +136,8 @@ final class AdminScreen extends Screen {
                 String id=BuiltInRegistries.ITEM.getKey(item).toString();
                 if(item==Items.AIR||item==BruzEconomy.VENDOR_ITEM.get()||id.length()>128)continue;
                 String k=(tab==2?"out:":"good.")+id;
-                if(panel.values().containsKey(k)||tab!=2&&id.startsWith("numismatics:"))continue;
-                if(tab==0&&(item.getDefaultInstance().getMaxStackSize()<2||id.startsWith("bruzeconomy:")||id.startsWith("bruzfactions:")||id.startsWith("bruzterrain:")||id.startsWith("tacz:")))continue;
+                if(panel.values().containsKey(k)||panel.values().containsKey("member."+id)||tab!=2&&id.startsWith("numismatics:"))continue;
+                if((tab==0||sheetFlow())&&(item.getDefaultInstance().getMaxStackSize()<2||id.startsWith("bruzeconomy:")||id.startsWith("bruzfactions:")||id.startsWith("bruzterrain:")||id.startsWith("tacz:")))continue;
                 list.add(entry(k,item.getDefaultInstance()));
             }
         }else for(var pair:panel.values().entrySet()){
@@ -139,8 +156,8 @@ final class AdminScreen extends Screen {
         key=k;notice="";
         if(tab==2)mode=Mode.RULE;
         else{
-            draft=panel.values().getOrDefault(k,tab==0?"VENDOR_BUYS,general":"VENDOR_SELLS,general,16,0").split(",",-1);
-            if(tab==0)draft=Arrays.copyOf(draft,2);
+            draft=panel.values().getOrDefault(k,tab==0||sheetFlow()?"VENDOR_BUYS,"+(sheetFlow()?addGroup:"general"):"VENDOR_SELLS,general,16,0").split(",",-1);
+            if(tab==0||sheetFlow())draft=Arrays.copyOf(draft,2);
             else{
                 String live=panel.values().getOrDefault("rate."+k.substring(k.indexOf('.')+1),draft[2]);
                 String chunks=draft.length>=8?draft[7]:draft.length==4?draft[3]:"0";
@@ -160,7 +177,14 @@ final class AdminScreen extends Screen {
     private void draw(GuiGraphics g,String s,int x,int y,int color){g.drawString(font,s,x,y,color,false);}
     private void center(GuiGraphics g,String s,int x,int y,int color){draw(g,s,x-font.width(s)/2,y,color);}
     private boolean hot(int x,int y,int w,int h){return mx>=x&&my>=y&&mx<x+w&&my<y+h;}
-    private void hint(String... lines){tip=Arrays.stream(lines).<Component>map(Component::literal).toList();}
+    private void hint(String... lines){tipAccent=GOLD;tip=Arrays.stream(lines).<Component>map(Component::literal).toList();}
+    private void categoryHint(String category,String... lines){hint(lines);tipAccent=ExchangeStyle.accent(category);}
+    private String category(String k){
+        String member=panel.values().get("member."+k.substring(k.indexOf('.')+1));
+        if(member!=null)return member;
+        String[] fields=panel.values().getOrDefault(k,"").split(",");
+        return fields.length>1?fields[1]:"general";
+    }
     private void button(GuiGraphics g,int x,int y,int w,String s,boolean gold,Runnable action){
         hits.add(new Hit(x,y,w,16,action));
         int u=gold?312:287;
@@ -175,36 +199,39 @@ final class AdminScreen extends Screen {
         for(int dx=4;dx<w-4;dx++)art(g,x+dx,y,405,118,1,16);
         art(g,x+w-4,y,450,118,4,16);
     }
-    private int pages(){return tab==3?(LABELS.length+3)/4:Math.max(1,(filtered.size()+31)/32);}
+    private int pages(){return tab==3?1:Math.max(1,(filtered.size()+31)/32);}
     private void flip(int direction){page=Math.clamp(page+direction,0,pages()-1);}
+    private void tabs(GuiGraphics g){
+        int x=10;
+        int[] widths={32,32,44,37,43};
+        for(int i=0;i<TABS.length;i++){
+            int n=i,w=widths[i];
+            button(g,x,27,w,TABS[i],tab==i,()->browse(n));x+=w+2;
+        }
+    }
     private void list(GuiGraphics g){
-        if(mode==Mode.LIST){
-            int x=10;
-            for(int i=0;i<4;i++){
-                int n=i,w=i<2?39:i==2?56:48;
-                button(g,x,27,w,TABS[i],tab==i,()->browse(n));x+=w+2;
-            }
-        }else{
+        if(mode==Mode.LIST)tabs(g);
+        else{
             button(g,10,27,20,"<",false,this::back);
             if(tab==2)button(g,32,27,98,outputs?"By output":"By recipe",true,()->{outputs=!outputs;page=0;layout();});
-            else draw(g,"Add to "+TABS[tab],40,31,GOLD);
-            button(g,134,27,63,tab==0?"Item tag":"Enter ID",false,()->{value="";mode=Mode.CUSTOM;layout();});
+            else draw(g,fit(sheetFlow()?"Add to "+addGroup:"Add to "+TABS[tab],94),35,31,GOLD);
+            if(!sheetFlow())button(g,134,27,63,tab==0?"Item tag":"Enter ID",false,()->{value="";mode=Mode.CUSTOM;layout();});
         }
         if(tab==3){
-            for(int i=0;i<4;i++){
-                int n=4*page+i,y=47+20*i;
+            for(int i=0;i<5;i++){
+                int n=i==0?0:i+1,y=46+17*i;
                 if(n>=LABELS.length)break;
                 String k=n==Admin.POLICY.size()?"stock":Admin.POLICY.get(n);
                 String v=panel.values().get(k);
                 if(n==0)v=Boolean.parseBoolean(v)?"Open":"Paused";
-                boolean hover=hot(12,y,184,19);
-                g.fill(12,y,196,y+19,hover?0xff694232:0xff3c282a);
+                boolean hover=hot(12,y,184,16);
+                g.fill(12,y,196,y+16,hover?0xff694232:0xff3c282a);
                 draw(g,LABELS[n],18,y+5,CREAM);
                 String show=fit(v,77);draw(g,show,190-font.width(show),y+5,GOLD);
                 if(hover)hint(HINTS[n]);
-                hits.add(new Hit(12,y,184,19,()->field(k)));
+                hits.add(new Hit(12,y,184,16,()->field(k)));
             }
-            button(g,11,134,126,"Budget groups",true,this::budget);
+
         }else{
             for(int i=0;i<32;i++){
                 int x=12+23*(i%8),y=46+21*(i/8),n=page*32+i;
@@ -212,12 +239,15 @@ final class AdminScreen extends Screen {
                 art(g,x,y,hover?372:348,118,22,20);
                 if(n>=filtered.size())continue;
                 var e=filtered.get(n);
+                if(tab!=2&&mode!=Mode.PICK)ExchangeStyle.slot(g,x,y,22,20,category(e.key),hover);
                 g.renderItem(e.icon,x+3,y+2);
                 hits.add(new Hit(x,y,22,20,()->select(e.key)));
                 if(hover){
                     String rate=panel.values().get("rate."+e.key.substring(e.key.indexOf('.')+1));
-                    hint(e.name,"§7"+e.key,tab==2?(mode==Mode.PICK?"§6Disable":"§aRestore"):
-                        rate==null?"§6Configure":"§6"+String.format(Locale.ROOT,"%.3f spurs",Double.parseDouble(rate)));
+                    categoryHint(category(e.key),e.name,
+                        mode==Mode.PICK?e.key:tab==2?e.key:ExchangeStyle.label(category(e.key)),
+                        tab==2?(mode==Mode.PICK?"Disable":"Restore"):
+                        rate==null?"Click to configure":String.format(Locale.ROOT,"%.3f Spurs / unit",Double.parseDouble(rate)));
                 }
             }
             if(filtered.isEmpty())center(g,"No matches",104,83,CREAM);
@@ -233,56 +263,169 @@ final class AdminScreen extends Screen {
     }
     private boolean toggle(){return key.equals("experimentalTrading")||key.equals("trends");}
     private void budget(){
-        mode=Mode.BUDGET;page=0;nodes.clear();notice="";
+        mode=Mode.BUDGET;tab=4;page=0;addGroup="";notice="";
+        groups.clear();members.clear();
         var values=panel.values();
-        for(String group:new TreeSet<>(values.keySet()))if(group.startsWith("group.")){
-            nodes.add(group.substring(6));
-            values.entrySet().stream().filter(e->e.getKey().startsWith("member.")&&e.getValue().equals(group.substring(6)))
-                .map(e->e.getKey().substring(7)).sorted().forEach(nodes::add);
+        for(String k:new TreeSet<>(values.keySet()))if(k.startsWith("group.")){
+            String group=k.substring(6);
+            groups.add(group);members.put(group,new ArrayList<>());
         }
-        layout();
+        for(String k:new TreeSet<>(values.keySet()))if(k.startsWith("member.")){
+            List<String> list=members.get(values.get(k));
+            if(list!=null)list.add(k.substring(7));
+        }
+        layout();clampSheet();
     }
-    private void movePage(int d){page=Math.clamp(page+d,0,Math.max(0,(nodes.size()-1)/5));}
+    private int columns(){return Math.max(1,(sheetWidth-80)/112);}
+    private int itemStart(){return sheetHeight>=220?151:119;}
+    private int rows(){return Math.max(1,(sheetHeight-itemStart()-19)/21);}
+    private int maxRows(){return members.values().stream().mapToInt(List::size).max().orElse(0);}
+    private void clampSheet(){
+        column=Math.clamp(column,0,Math.max(0,groups.size()-columns()));
+        row=Math.clamp(row,0,Math.max(0,maxRows()-rows()));
+    }
+    private void moveColumn(int d){column+=d;clampSheet();}
+    private void moveRow(int d){row+=d;clampSheet();}
+    private String number(String v){
+        try{return new java.math.BigDecimal(v).setScale(6,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();}
+        catch(RuntimeException e){return "—";}
+    }
+    private String nominal(String group){
+        double rate=Double.parseDouble(panel.values().get("hourlyRate"));
+        double share=Double.parseDouble(panel.values().get("group."+group));
+        return number(Double.toString(rate*share/100));
+    }
+    private void editCell(String group,String kind){
+        cellKind=kind;key=group;notice="";
+        value=previous=kind.equals("share")?panel.values().get("group."+group):nominal(group);
+        mode=Mode.CELL;layout();
+    }
     private void editNode(String id){
         boolean group=!id.contains(":");
-        key=(group?"group.":"trend.")+id;
+        key=(group?"group.":"member.")+id;
         var trend=panel.values().getOrDefault("trend."+id,Budget.DEFAULT_TREND).split(",");
-        draft=new String[]{id,panel.values().getOrDefault((group?"group.":"weight.")+id,group?"0":"1"),trend[0],trend[1]};
+        draft=new String[]{group?id:panel.values().getOrDefault("member."+id,""),
+            panel.values().getOrDefault((group?"group.":"weight.")+id,group?"0":"1"),trend[0],trend[1]};
         mode=Mode.NODE;layout();
     }
+    private void addItem(String group){
+        addGroup=group;mode=Mode.PICK;page=0;query="";notice="";layout();
+    }
+    private void tableCell(GuiGraphics g,int x,int y,int w,int h,String value,int color,Runnable action){
+        boolean hover=action!=null&&hot(x,y,w,h);
+        ExchangeStyle.frame(g,x,y,w,h,hover?0xff524048:ExchangeStyle.CELL,ExchangeStyle.LINE);
+        draw(g,fit(value,w-8),x+4,y+(h-8)/2,color);
+        if(action!=null)hits.add(new Hit(x,y,w,h,action));
+    }
     private void sheet(GuiGraphics g){
-        button(g,10,27,20,"<",false,this::back);
-        String summary=panel.values().get("assigned");
-        draw(g,fit(summary,159),35,31,GOLD);
-        if(hot(33,27,163,16))hint(summary,"Baseline share → effective share","Edits apply after clearing. Use Sell to add or move items.");
-        for(int i=0;i<5&&page*5+i<nodes.size();i++){
-            String id=nodes.get(page*5+i),info=panel.values().get("share."+id);
-            boolean group=!id.contains(":");
-            int y=45+17*i;
-            g.fill(11,y,197,y+16,hot(11,y,186,16)?0xff694232:0xff3c282a);
-            draw(g,fit(group?id:"  "+id.substring(id.indexOf(':')+1),71),13,y+4,group?GOLD:CREAM);
-            draw(g,fit(info.split(" • ")[0],109),86,y+4,CREAM);
-            if(hot(11,y,186,16))hint(id,info.replace(" • ","  "),group?"Edit group":"Edit item weight and trend");
-            hits.add(new Hit(11,y,186,16,()->editNode(id)));
+        int w=sheetWidth,h=sheetHeight;
+        ExchangeStyle.frame(g,0,0,w,h,ExchangeStyle.PANEL,ExchangeStyle.LINE);
+        draw(g,fit(notice.isEmpty()?"Demand budget":notice,w-94),10,9,CREAM);
+        button(g,w-80,4,70,"+ Category",true,()->editNode(""));
+        tabs(g);
+        // Total funding feeds the configured allocations; click the amount to edit it.
+        String rate=number(panel.values().get("hourlyRate"));
+        int totalWidth=Math.min(w-20,200);
+        tableCell(g,10,46,totalWidth,17,rate+" Spurs / player-hour",GOLD,()->field("hourlyRate"));
+        if(hot(10,46,totalWidth,17))hint("Main demand budget","Click to edit funding per active player-hour",panel.values().getOrDefault("assigned",""));
+        if(w>=330)draw(g,fit(notice.isEmpty()?panel.values().getOrDefault("assigned",""):notice,w-totalWidth-31),totalWidth+18,51,MUTED);
+        else if(!notice.isEmpty()&&hot(10,4,w-92,16))hint(notice);
+        int y0=66,rail=70,cols=columns(),cw=(w-rail-9)/cols;
+        boolean full=h>=220;
+        int lineH=full?17:12;
+        draw(g,"Category",10,y0+2,MUTED);
+        draw(g,"Allocation",10,y0+lineH+2,MUTED);
+        draw(g,"Target / h",10,y0+2*lineH+2,MUTED);
+        if(full)draw(g,"Effective / h",10,y0+3*lineH+2,MUTED);
+        int itemY=itemStart(),shown=rows();
+        for(int c=0;c<cols&&column+c<groups.size();c++){
+            String group=groups.get(column+c);
+            int x=rail+c*cw,colW=cw-2,a=ExchangeStyle.accent(group);
+            tableCell(g,x,y0,colW,lineH,ExchangeStyle.label(group),a,()->editNode(group));
+            g.fill(x,y0,x+colW,y0+1,a);
+            tableCell(g,x,y0+lineH,colW,lineH,number(panel.values().get("group."+group))+"%",GOLD,()->editCell(group,"share"));
+            tableCell(g,x,y0+2*lineH,colW,lineH,nominal(group),GOLD,()->editCell(group,"demand"));
+            if(full)tableCell(g,x,y0+3*lineH,colW,lineH,number(panel.values().get("demand."+group)),CREAM,null);
+            if(hot(x,y0,colW,(full?4:3)*lineH))categoryHint(group,ExchangeStyle.label(group),
+                panel.values().getOrDefault("share."+group,""),
+                "Target is before scaling; effective includes trends.","Click name to edit volatility or remove.");
+            button(g,x,itemY-17,colW,"+ Item",false,()->addItem(group));
+            var ids=members.get(group);
+            for(int i=0;i<shown;i++){
+                int yy=itemY+21*i;
+                if(row+i>=ids.size()){tableCell(g,x,yy,colW,20,"",MUTED,null);continue;}
+                String id=ids.get(row+i),k="good."+id;
+                ItemStack stack=icon(k);
+                boolean hover=hot(x,yy,colW,20);
+                ExchangeStyle.frame(g,x,yy,colW,20,hover?0xff524048:ExchangeStyle.CELL,ExchangeStyle.LINE);
+                ExchangeStyle.slot(g,x+1,yy,20,20,group,hover);
+                g.renderItem(stack,x+3,yy+2);
+                draw(g,fit(stack.isEmpty()?id:stack.getHoverName().getString(),colW-27),x+24,yy+2,CREAM);
+                String[] trend=panel.values().getOrDefault("trend."+id,Budget.DEFAULT_TREND).split(",");
+                String metrics="W "+number(panel.values().get("weight."+id))+" · V "+(Boolean.parseBoolean(trend[0])?number(trend[1])+"%":"off");
+                draw(g,fit(metrics,colW-27),x+24,yy+11,MUTED);
+                if(hover)categoryHint(group,stack.isEmpty()?id:stack.getHoverName().getString(),
+                    "Weight "+number(panel.values().get("weight."+id))+" · Volatility "+(Boolean.parseBoolean(trend[0])?number(trend[1])+"%":"off"),panel.values().getOrDefault("share."+id,""),
+                    "Click to edit category, weight or volatility");
+                hits.add(new Hit(x,yy,colW,20,()->editNode(id)));
+            }
         }
-        button(g,11,134,61,"+ Group",true,()->editNode(""));
-        button(g,74,134,51,"Curve",false,()->field("curve"));
-        button(g,130,134,20,"<",false,()->movePage(-1));
-        center(g,""+(page+1),163,138,GOLD);
-        button(g,176,134,20,">",false,()->movePage(1));
+        if(groups.isEmpty())draw(g,fit("Add a category to begin",w-rail-10),rail,y0+5,CREAM);
+        for(int i=0;i<shown;i++)draw(g,""+(row+i+1),10,itemY+6+21*i,MUTED);
+        int footer=h-19;
+        button(g,10,footer,18,"<",false,()->moveColumn(-1));
+        if(hot(10,footer,109,16))hint("Category columns","Shift + scroll to move horizontally");
+        center(g,groups.isEmpty()?"0":(column+1)+"–"+Math.min(groups.size(),column+cols)+"/"+groups.size(),64,footer+4,CREAM);
+        button(g,101,footer,18,">",false,()->moveColumn(1));
+        button(g,w-83,footer,18,"↑",false,()->moveRow(-1));
+        button(g,w-62,footer,18,"↓",false,()->moveRow(1));
+        draw(g,""+(row+1),w-39,footer+4,MUTED);
     }
     private void node(GuiGraphics g){
         boolean group=key.startsWith("group.");
         button(g,10,27,20,"<",false,this::budget);
-        draw(g,fit(group?"Group name / share %":draft[0],155),36,31,GOLD);
+        draw(g,fit(group?"Category settings":key.substring(7),155),36,31,GOLD);
+        draw(g,group?"Name":"Category",16,44,MUTED);
+        draw(g,group?"Share %":"Weight",group?132:124,44,MUTED);
         if(group){inset(g,14,55,104);inset(g,128,55,63);}
-        else{inset(g,14,55,115);draw(g,"Weight",135,58,MUTED);}
+        else{inset(g,14,55,94);inset(g,120,55,71);}
         draw(g,"Trend volatility %",16,80,MUTED);
         inset(g,14,94,115);
         boolean on=Boolean.parseBoolean(draft[2]);
         button(g,137,94,56,on?"On":"Off",on,()->draft[2]=Boolean.toString(!on));
-        if(group&&key.length()>6)button(g,11,134,60,"Remove",false,()->send(key,""));
-        button(g,84,134,111,"Queue change",true,()->send(key,group?String.join(",",draft):String.join(",",draft[1],draft[2],draft[3])));
+        if(!group||key.length()>6)button(g,11,134,60,"Remove",false,()->{mode=Mode.MEMBER_REMOVE;layout();});
+        button(g,84,134,111,"Queue change",true,()->{
+            draft[0]=draft[0].toLowerCase(Locale.ROOT);
+            if(!draft[0].matches("[a-z0-9 _-]{1,32}")){notice="Enter a category name";return;}
+            send(key,String.join(",",draft));
+        });
+    }
+    private void cell(GuiGraphics g){
+        button(g,10,27,20,"<",false,this::budget);
+        draw(g,fit(ExchangeStyle.label(key),153),36,31,GOLD);
+        center(g,cellKind.equals("share")?"Configured allocation (%)":"Target Spurs / player-hour",104,58,CREAM);
+        inset(g,19,78,170);
+        center(g,fit("Current "+number(previous),174),104,108,MUTED);
+        button(g,53,134,102,"Queue change",true,()->{
+            try{
+                double n=Double.parseDouble(value);
+                if(cellKind.equals("demand")){
+                    double rate=Double.parseDouble(panel.values().get("hourlyRate"));
+                    if(rate<=0){notice="Set main budget first";return;}
+                    n=n/rate*100;
+                }
+                if(!Double.isFinite(n)||n<0||n>1e6){notice="Invalid allocation";return;}
+                var trend=panel.values().getOrDefault("trend."+key,Budget.DEFAULT_TREND);
+                send("group."+key,key+","+Double.toString(n)+","+trend);
+            }catch(NumberFormatException e){notice="Enter a number";}
+        });
+    }
+    private void confirmRemove(GuiGraphics g){
+        button(g,10,27,20,"<",false,this::back);
+        center(g,"Remove "+(key.startsWith("group.")?"category":"item")+"?",104,57,GOLD);
+        center(g,fit(key.substring(key.indexOf('.')+1),180),104,80,CREAM);
+        center(g,key.startsWith("group.")?"Move items and tags first":"Reserve stays dormant",104,107,MUTED);
+        button(g,53,134,102,"Remove",true,()->send(key,""));
     }
     private int point(int i){return 19+(int)Math.round(168*Math.log(Budget.hours(i))/Math.log(2160));}
     private void adjust(double y){weights[drag]=Math.clamp(Math.round((88-y)*100/42),0,100);}
@@ -341,9 +484,9 @@ final class AdminScreen extends Screen {
         draw(g,fit(title,197-labelX),labelX,31,CREAM);
         if(hot(32,27,165,16))hint(mode==Mode.POOL?key.substring(key.indexOf('.')+1):title);
         if(mode==Mode.POOL){
-            if(tab==0){
-                draw(g,"Sector",18,50,GOLD);
-                inset(g,16,61,84);
+            if(tab==0||sheetFlow()){
+                draw(g,"Category",18,50,GOLD);
+                inset(g,16,61,176);
                 if(hot(16,50,84,11))hint("Shared procurement budget category");
                 draw(g,"Automatic pricing",16,89,MUTED);
             }else{
@@ -352,11 +495,14 @@ final class AdminScreen extends Screen {
                 center(g,"Only operators can change this price",104,90,MUTED);
                 if(hot(16,50,176,11))hint("Whole Spurs from 1 to 1,000,000");
             }
-            if(panel.values().containsKey(key))button(g,11,134,60,"Remove",false,()->{mode=Mode.REMOVE;layout();});
+            if(!sheetFlow()&&panel.values().containsKey(key))button(g,11,134,60,"Remove",false,()->{mode=Mode.REMOVE;layout();});
             String rate="rate."+key.substring(key.indexOf('.')+1);
             button(g,133,134,64,"Save",true,()->{
                 if(tab==1&&panel.values().containsKey(rate))send(rate,draft[2]);
-                else send(key,String.join(",",draft));
+                else{
+                    if(sheetFlow()&&!groups.contains(draft[1].toLowerCase(Locale.ROOT))){notice="Choose an existing category";return;}
+                    send(key,String.join(",",draft));
+                }
             });
         }else if(mode==Mode.FIELD||mode==Mode.CUSTOM){
             boolean custom=mode==Mode.CUSTOM;
@@ -389,6 +535,11 @@ final class AdminScreen extends Screen {
         hits.clear();tip=null;mx=x-left;my=y-top;
         g.fill(0,0,width,height,0xa0120e15);
         g.pose().pushPose();g.pose().translate(left,top,0);
+        if(mode==Mode.BUDGET){
+            sheet(g);g.pose().popPose();
+            if(tip!=null)ExchangeStyle.tooltip(g,font,tip,x,y,width,height,tipAccent);
+            return;
+        }
         art(g,0,0,0,0,208,160);
         draw(g,"Exchange desk",26,12,CREAM);
         String status=notice;
@@ -400,13 +551,14 @@ final class AdminScreen extends Screen {
         String shortText=fit(status,94);
         draw(g,shortText,194-font.width(shortText),12,GOLD);
         if(hot(100,7,96,17))hint(status);
-        if(mode==Mode.BUDGET)sheet(g);
-        else if(mode==Mode.NODE)node(g);
+        if(mode==Mode.NODE)node(g);
+        else if(mode==Mode.CELL)cell(g);
+        else if(mode==Mode.MEMBER_REMOVE)confirmRemove(g);
         else if(mode==Mode.CURVE)curve(g);
         else if(mode==Mode.LIST||mode==Mode.PICK)list(g);else detail(g);
         g.pose().popPose();
         for(var widget:children())if(widget instanceof EditBox box)box.render(g,x,y,partial);
-        if(tip!=null)g.renderComponentTooltip(font,tip,x,y);
+        if(tip!=null)ExchangeStyle.tooltip(g,font,tip,x,y,width,height,tipAccent);
     }
     @Override public boolean mouseClicked(double x,double y,int button){
         if(busy)return true;
@@ -417,7 +569,11 @@ final class AdminScreen extends Screen {
         return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy){
-        if(mode==Mode.BUDGET){movePage(dy>0?-1:1);return true;}
+        if(mode==Mode.BUDGET){
+            if(!busy){if(dx!=0||hasShiftDown())moveColumn((dx!=0?dx:dy)>0?-1:1);
+                else if(dy!=0)moveRow(dy>0?-1:1);}
+            return true;
+        }
         if(!busy&&(mode==Mode.LIST||mode==Mode.PICK)&&dy!=0)flip(dy>0?-1:1);
         return true;
     }
