@@ -41,6 +41,14 @@ public final class ScreenSmoke {
         var display=new TerminalMenu.Display(2,inv,null,null,BlockPos.ZERO);
         var rows=dev.bruz.economy.core.Market.defaults().stream().filter(g->!g.id().startsWith("tacz:")&&!BruzEconomy.item(g.id()).equals(Items.AIR))
             .map(g->new Row(g.id(),new ItemStack(BruzEconomy.item(g.id())),g.direction()==dev.bruz.economy.core.Market.Direction.VENDOR_BUYS,g.base(),128,g.sector())).toList();
+        Row iron=new Row("minecraft:iron_ingot",new ItemStack(Items.IRON_INGOT),true,0.8,4096,
+            20_000_000,24,8,0.5,4,2_000_000,"metals");
+        rows=rows.stream().map(r->r.id().equals(iron.id())?iron:r).toList();
+        var sellTip=ExchangeScreen.itemLines(iron,42).stream().map(Component::getString).toList();
+        if(!sellTip.subList(1,sellTip.size()).equals(List.of("Category   Metals","Price   ≈ 0.80 Spurs",
+                "Submitted   24  ·  You 8","Payouts in   42s")))throw new AssertionError(sellTip);
+        var buyTip=ExchangeScreen.itemLines(rows.stream().filter(r->!r.sell()).findFirst().orElseThrow(),42);
+        if(!buyTip.getLast().getString().startsWith("Price   ")||buyTip.size()!=3)throw new AssertionError(buyTip);
         for(TerminalMenu menu:List.of(vendor,display)){
             boolean counter=menu==vendor;
             menu.board=new Board(menu.containerId,menu.session,1,System.currentTimeMillis(),false,
@@ -55,18 +63,21 @@ public final class ScreenSmoke {
                         (mc.getWindow().getGuiScaledHeight()-160)/2+52+21*(index/8),0);
                 var quantity=screen.children().stream().filter(widget->widget instanceof net.minecraft.client.gui.components.EditBox box&&box.visible)
                     .map(widget->(net.minecraft.client.gui.components.EditBox)widget).findFirst().orElseThrow();
+                int left=(mc.getWindow().getGuiScaledWidth()-208)/2,top=(mc.getWindow().getGuiScaledHeight()-160)/2;
+                screen.mouseClicked(left+188,top+12,0);
+                screen.mouseScrolled(0,0,0,3);
+                if(!quantity.getValue().equals("1"))throw new AssertionError("Guide changed quantity");
+                screen.keyPressed(256,0,0);
                 screen.mouseScrolled(0,0,0,3);
                 if(!quantity.getValue().equals("4"))throw new AssertionError("Scroll up");
                 screen.mouseScrolled(0,0,0,-20);
                 if(!quantity.getValue().equals("1"))throw new AssertionError("Scroll lower bound");
                 screen.mouseScrolled(0,0,0,9000);
                 if(!quantity.getValue().equals("4096"))throw new AssertionError("Scroll upper bound");
-                screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+170,
-                        (mc.getWindow().getGuiScaledHeight()-160)/2+80,0);
-                screen.mouseClicked((mc.getWindow().getGuiScaledWidth()-208)/2+40,
-                        (mc.getWindow().getGuiScaledHeight()-160)/2+140,0);
+                screen.mouseClicked(left+170,top+58,0);
+                if(!quantity.getValue().equals("64"))throw new AssertionError("Max inventory");
                 menu.board=new Board(menu.containerId,menu.session,2,System.currentTimeMillis(),false,
-                        160,"minecraft:iron_ingot",64,64,37,true,"",rows);
+                        160,"minecraft:iron_ingot",64,64,14_545_454,3_500_000,42,"",rows);
             }
             var g=event.getGuiGraphics();
             // This callback follows the initial accessibility screen. Discard its retained text depth.
@@ -87,6 +98,9 @@ public final class ScreenSmoke {
         catch(IOException ex){throw new IllegalStateException(ex);}
         props.forEach((k,v)->settings.put(k.toString(),v.toString()));
         settings.put("stock","12480");
+        settings.put("trends","false");
+        settings.put("clearingSeconds","60");
+        settings.put("curve",dev.bruz.economy.core.Budget.DEFAULT_CURVE);
         var budget=new dev.bruz.economy.core.Budget(props,dev.bruz.economy.core.Market.defaults(),240);
         settings.put("hourlyRate",Double.toString(budget.daily/24d/dev.bruz.economy.core.Market.UNIT));
         settings.put("assigned","100% allocated");
@@ -118,16 +132,28 @@ public final class ScreenSmoke {
             if(name.equals("admin"))desk.mouseClicked((w-208)/2+139,(h-160)/2+34,0);
             if(name.equals("policy"))desk.mouseClicked((w-208)/2+180,(h-160)/2+34,0);
             if(name.equals("budget")){
-                int sw=Math.max(208,Math.min(w-16,780)),sh=Math.max(160,Math.min(h-16,430));
-                int sx=(w-sw)/2,sy=(h-sh)/2,lineH=sh>=220?17:12;
-                desk.mouseClicked(sx+76,sy+66+lineH+3,0);
-                if(desk.children().stream().noneMatch(widget->widget instanceof net.minecraft.client.gui.components.EditBox))
-                    throw new AssertionError("Budget allocation cell is not editable");
-                desk.keyPressed(256,0,0);
+                int sw=Math.max(208,Math.min(w-16,584)),sh=Math.max(160,Math.min(h-16,270));
+                int sx=(w-sw)/2,sy=(h-sh)/2,body=sh>=204?80:68;
+                int detail=16+Math.clamp((sw-26)*37/100,75,190);
+                int span=sw-10-detail,step=(span+3)/(span>=168?3:2);
+                desk.mouseClicked(sx+sw-19,sy+14,0);
                 desk.render(graphics,0,0,0);
-                desk.mouseClicked(sx+76,sy+66+2*lineH+3,0);
-                if(desk.children().stream().noneMatch(widget->widget instanceof net.minecraft.client.gui.components.EditBox))
-                    throw new AssertionError("Budget demand cell is not editable");
+                desk.mouseClicked(sx+detail+7,sy+body+26,0);
+                if(!desk.children().isEmpty())throw new AssertionError("Guide passed through a click");
+                for(int offset:new int[]{0,step}){
+                    desk.render(graphics,0,0,0);
+                    desk.mouseClicked(sx+detail+offset+7,sy+body+26,0);
+                    var editor=desk.children().stream().filter(net.minecraft.client.gui.components.EditBox.class::isInstance)
+                        .map(net.minecraft.client.gui.components.EditBox.class::cast).findFirst().orElseThrow();
+                    double amount=Double.parseDouble(editor.getValue());
+                    double share=Double.parseDouble(settings.get("group.agriculture"));
+                    double expected=offset==0?share:share*Double.parseDouble(settings.get("hourlyRate"))/100;
+                    if(Math.abs(amount-expected)>1e-6)throw new AssertionError("Wrong allocation field");
+                    desk.keyPressed(256,0,0);
+                }
+                desk.render(graphics,0,0,0);
+                desk.mouseClicked(sx+detail+9,sy+body+(sh>=186?60:44),0);
+                if(desk.children().size()!=3)throw new AssertionError("Expected category, weight and volatility");
                 desk.keyPressed(256,0,0);
                 desk.render(graphics,0,0,0);
                 desk.mouseClicked(sx+20,sy+34,0);

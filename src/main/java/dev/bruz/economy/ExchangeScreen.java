@@ -6,7 +6,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -14,11 +13,11 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.List;
+import static dev.bruz.economy.ExchangeStyle.*;
 
 public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> {
-    private static final ResourceLocation ART=ResourceLocation.fromNamespaceAndPath("bruzeconomy","textures/gui/exchange.png");
-    private static final int GOLD=0xfff7cf80, CREAM=0xffffedd0, MUTED=0xffc29b83, INK=0xff43231b;
+    private boolean help;
+    private static final int QTY_Y=51, FOOTER=134;
     private final Inventory inventory;
     private final boolean vendor;
     private EditBox search,amount;
@@ -42,7 +41,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     @Override protected void init() {
         super.init();
         String previous=search==null?"":search.getValue();
-        search=new EditBox(font,leftPos+104,topPos+31,87,12,Component.literal("Search"));
+        search=new EditBox(font,leftPos+104,topPos+31,87,11,Component.literal("Search"));
         search.setBordered(false);
         search.setTextColor(CREAM);
         search.setHint(Component.literal("Search"));
@@ -50,7 +49,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         search.setValue(previous);
         search.setResponder(s->reset());
         addRenderableWidget(search);
-        amount=new EditBox(font,leftPos+83,topPos+84,42,12,Component.literal("Quantity"));
+        amount=new EditBox(font,leftPos+89,topPos+QTY_Y+4,34,11,Component.literal("Quantity"));
         amount.setBordered(false);
         amount.setTextColor(CREAM);
         amount.setMaxLength(4);
@@ -64,7 +63,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         mode();
     }
 
-    private void reset(){page=0;selected="";quantity=1;}
+    private void reset(){page=0;selected="";quantity=1;changed=0;}
     private void mode(){
         search.visible=selected.isEmpty();
         amount.visible=!search.visible;
@@ -92,25 +91,15 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
             default->Comparator.comparing(ExchangeScreen::name,String.CASE_INSENSITIVE_ORDER);
         };
         return menu.board.rows().stream().filter(r->r.sell()==(tab==0))
-
             .filter(r->key.isEmpty()||(name(r)+" "+r.id()).toLowerCase(Locale.ROOT).contains(key))
             .sorted(order).toList();
     }
     private static boolean over(int x,int y,int a,int b,int w,int h){return x>=a&&x<a+w&&y>=b&&y<b+h;}
     private void tip(String... lines){tooltipAccent=GOLD;tooltip=Arrays.stream(lines).<Component>map(Component::literal).toList();}
-    private void art(GuiGraphics g,int x,int y,int u,int v,int w,int h){g.blit(ART,x,y,u,v,w,h,512,256);}
     private void text(GuiGraphics g,String s,int x,int y,int color){g.drawString(font,s,x,y,color,false);}
     private void center(GuiGraphics g,String s,int x,int y,int c){text(g,s,x-font.width(s)/2,y,c);}
     private void right(GuiGraphics g,String s,int x,int y,int c){text(g,s,x-font.width(s),y,c);}
-    private String fit(String s,int w){return font.width(s)>w?font.plainSubstrByWidth(s,w-6)+"..":s;}
-    private void button(GuiGraphics g,int x,int y,int w,String label,boolean active,boolean hot){
-        int u=active?312:287;
-        art(g,x,y,u,94,4,16);
-        for(int dx=4;dx<w-4;dx++)art(g,x+dx,y,u+6,94,1,16);
-        art(g,x+w-4,y,u+16,94,4,16);
-        if(hot)g.fill(x+2,y+2,x+w-2,y+14,0x28ffdd8a);
-        center(g,label,x+w/2,y+4,active?INK:hot?CREAM:GOLD);
-    }
+    private String fit(String s,int width){return ExchangeStyle.fit(font,s,width);}
     private static final int SIZE=32;
     private static final String[] SORT={"Name","Price ↓","Price ↑"};
     private boolean quoted(Board b){
@@ -124,33 +113,56 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
     }
     @Override protected void containerTick(){
         super.containerTick();
-        if(changed!=0&&System.nanoTime()-changed>180_000_000L)request(false);
+        if(changed==0)return;
+        if(quoted(menu.board))changed=0;
+        else if(System.nanoTime()-changed>180_000_000L)request(false);
     }
     private void control(GuiGraphics g,int x,int y,int w,String label,boolean active,int mx,int my){
-        button(g,x,y,w,label,active,over(mx,my,x,y,w,16));
+        button(g,font,x,y,w,label,active,over(mx,my,x,y,w,16));
     }
-    private void cellTip(Row row){
-        tooltipAccent=ExchangeStyle.accent(row.category());
+    static List<Component> itemLines(Row row,int seconds){
         var lines=new ArrayList<Component>();
         lines.add(row.icon().getHoverName());
-        lines.add(ExchangeStyle.line(ExchangeStyle.label(row.category()),tooltipAccent));
-        lines.add(ExchangeStyle.line((row.sell()?"Est. / unit   ":"Price / unit   ")+decimal(row.price())+" Spurs",GOLD));
+        lines.add(line("Category   "+label(row.category()),accent(row.category())));
+        lines.add(line("Price   "+(row.sell()?"≈ ":"")+decimal(row.price())+" Spurs",GOLD));
         if(row.sell()){
-            lines.add(Component.literal("Demand pool   "+spurs(row.reserve())));
-            lines.add(Component.literal("Submitted   "+row.supply()+"  |  Yours "+row.mine()));
-            lines.add(Component.literal("In inventory   "+held(row)));
-            if(row.last()>=0)lines.add(Component.literal("Last price   "+decimal(row.last())+" Spurs"));
-            if(row.settled()>0)lines.add(Component.literal("Last payout   "+spurs(row.earnings())+" / "+row.settled()+" units"));
-            lines.add(ExchangeStyle.line(row.remaining()==0?"Demand unavailable":"Clears in "+menu.board.seconds()+"s · variable payout",
-                row.remaining()==0?0xffef9a8c:MUTED));
+            lines.add(Component.literal("Submitted   "+row.supply()+"  ·  You "+row.mine()));
+            lines.add(line("Payouts in   "+seconds+"s",CREAM));
+            if(row.remaining()==0)lines.add(line("No demand",WARNING));
         }
-        tooltip=lines;
+        return lines;
+    }
+    private void cellTip(Row row){
+        tooltipAccent=accent(row.category());
+        tooltip=itemLines(row,menu.board.seconds());
     }
     private static String spurs(long micros){return java.math.BigDecimal.valueOf(micros,6).stripTrailingZeros().toPlainString();}
-    private String payoutLabel(){return "Withdraw";}
     private void payoutTip(){
         Board b=menu.board;
-        if(b!=null)tip("Claim "+spurs(b.claim())+" Spurs","Withdraw whole Spurs to bank",b.message());
+        if(b==null)return;
+        tip("Available   "+spurs(b.claim())+" Spurs","Whole Spurs go to your bank.","Fractions carry over.");
+        if(!b.message().isBlank()){
+            tooltip=new ArrayList<>(tooltip);
+            tooltip.add(line(b.message(),GOLD));
+        }
+    }
+    private void guide(GuiGraphics g){
+        if(!vendor){
+            ExchangeStyle.guide(g,font,width,height,"Market Broker",
+                "Check prices here. Visit the exchange to trade.",
+                "Sell shows the estimate for one more item. Buy prices are fixed.",
+                "Submitted counts all items offered for the next payout.");
+        }else if(tab==0){
+            ExchangeStyle.guide(g,font,width,height,"Selling items",
+                "Choose an amount. Submitted items cannot be returned.",
+                "Price estimates one extra item. Your payout depends on your share of all items submitted and the funds available.",
+                "After payout, withdraw whole Spurs to your bank. Fractions carry over.");
+        }else{
+            ExchangeStyle.guide(g,font,width,height,"Buying items",
+                "Select an item and type or scroll to set the quantity. Max selects up to one stack.",
+                "Check the total before buying. Spurs come from your bank.",
+                "If the quote expires, refresh it to see the new total.");
+        }
     }
     private void withdraw(){
         Board b=menu.board;
@@ -159,6 +171,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         PacketDistributor.sendToServer(new Order(menu.containerId,b.session(),b.sequence(),"",1,true,true));
     }
     private void grid(GuiGraphics g,List<Row> rows,int x,int y){
+        ExchangeStyle.search(g,92,27,search.isFocused()||over(x,y,92,27,105,16));
         control(g,10,27,39,"Sell",tab==0,x,y);
         control(g,50,27,39,"Buy",tab==1,x,y);
         int pages=Math.max(1,(rows.size()+SIZE-1)/SIZE);
@@ -167,7 +180,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
             int sx=12+23*(i%8),sy=46+21*(i/8);
             boolean present=page*SIZE+i<rows.size();
             boolean hot=present&&over(x,y,sx,sy,22,20);
-            art(g,sx,sy,hot?372:348,118,22,20);
+            g.fill(sx,sy,sx+22,sy+20,WELL);
             if(!present)continue;
             Row row=rows.get(page*SIZE+i);
             ExchangeStyle.slot(g,sx,sy,22,20,row.category(),hot);
@@ -181,129 +194,164 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         control(g,11,134,sortWidth,SORT[sort],false,x,y);
         if(over(x,y,11,134,sortWidth,16))tip("Sort by "+SORT[sort]);
         if(payout){
-            control(g,75,134,67,payoutLabel(),menu.board!=null&&menu.board.claim()>=Market.UNIT,x,y);
+            control(g,75,134,67,"Withdraw",menu.board!=null&&menu.board.claim()>=Market.UNIT,x,y);
             if(over(x,y,75,134,67,16))payoutTip();
         }
         if(pages>1){
-            int prev=payout?144:118;
-            control(g,prev,134,17,"<",false,x,y);center(g,(page+1)+"/"+pages,payout?170:158,138,CREAM);
-            control(g,180,134,17,">",false,x,y);
+            control(g,145,134,16,"<",false,x,y);
+            center(g,""+(page+1),171,138,CREAM);
+            if(over(x,y,161,134,20,16))tip("Page "+(page+1)+" of "+pages);
+            control(g,181,134,16,">",false,x,y);
         }else if(menu.board!=null&&!payout)right(g,stale()?"Stale":time(menu.board),194,138,MUTED);
+    }
+    private boolean canTrade(Board b,Row r){
+        return quoted(b)&&!busy()&&!stale()&&b.funds()>=0&&b.accepted()>0
+            &&(r.sell()?held(r)>=b.accepted():b.funds()>=b.total());
+    }
+    private String status(Board b,Row r,boolean ready,boolean can){
+        if(stale())return "Market data stale";
+        if(b.funds()<0)return "Trading paused";
+        if(quantity==0)return "Enter a quantity";
+        if(!b.message().isBlank())return b.message();
+        if(!ready&&(busy()||changed!=0))return "Updating…";
+        if(!ready)return "Refresh for a new quote";
+        if(b.accepted()==0)return r.sell()?"No demand":"Unavailable";
+        if(!can)return r.sell()?"Not enough items":"Not enough Spurs";
+        if(b.accepted()<quantity)return "Only "+b.accepted()+" of "+quantity+" available";
+        if(r.sell()&&b.total()==0)return "May pay zero · No returns";
+        return "";
     }
     private void order(GuiGraphics g,Row r,int x,int y){
         Board b=menu.board;
-        int accent=ExchangeStyle.accent(r.category());
-        control(g,11,27,20,"<",false,x,y);
-        ExchangeStyle.slot(g,35,25,22,20,r.category(),false);
-        g.renderItem(r.icon(),39,27);
-        text(g,fit(name(r),137),61,26,CREAM);
-        text(g,fit(ExchangeStyle.label(r.category()),137),61,37,accent);
-        boolean ready=quoted(b)&&!busy()&&!stale()&&b.funds()>=0;
-        boolean can=ready&&b.accepted()>0&&(r.sell()?held(r)>=b.accepted():b.funds()>=b.total());
-        // Two separate metrics, with the estimate as the primary number.
-        ExchangeStyle.frame(g,11,47,116,30,ExchangeStyle.PANEL,ExchangeStyle.LINE);
-        ExchangeStyle.frame(g,130,47,67,30,ExchangeStyle.PANEL,ExchangeStyle.LINE);
-        String estimate=r.sell()?(ready&&b.accepted()>0?"~"+spurs(b.total()):"—"):decimal(r.price());
-        text(g,r.sell()?"Estimated payout":"Unit price",17,51,MUTED);
-        text(g,fit(estimate+" sp",105),17,64,GOLD);
-        text(g,r.sell()?"Clearing in":"Balance",136,51,MUTED);
-        text(g,r.sell()?b.seconds()+"s":fit(b.funds()+" sp",56),136,64,CREAM);
-        if(r.sell()&&over(x,y,11,47,116,30)) {
-            cellTip(r);
-            if(ready&&b.accepted()>0){
-                var details=new ArrayList<>(tooltip);
-                long personal=dev.bruz.economy.core.Clearing.payout(r.reserve(),r.mine()+b.accepted(),r.supply()+b.accepted());
-                details.add(Component.literal("Window total ~"+spurs(personal)+" Spurs"));
-                details.add(Component.literal("Final price may rise or fall."));
-                tooltip=details;
-            }
+        boolean sell=r.sell(),ready=quoted(b)&&!busy()&&!stale()&&b.funds()>=0;
+        boolean can=canTrade(b,r);
+        int owned=held(r);
+        control(g,11,28,20,"<",false,x,y);
+        slot(g,35,26,22,20,r.category(),false);
+        g.renderItem(r.icon(),38,28);
+        text(g,fit(name(r),136),61,27,CREAM);
+        text(g,fit(label(r.category()),136),61,38,accent(r.category()));
+        if(over(x,y,35,26,162,20))cellTip(r);
+
+        text(g,"Quantity",12,QTY_Y+4,CREAM);
+        control(g,64,QTY_Y,19,"-",false,x,y);
+        inset(g,85,QTY_Y,42,amount.isFocused()||over(x,y,85,QTY_Y,42,16));
+        control(g,129,QTY_Y,19,"+",false,x,y);
+        control(g,151,QTY_Y,46,"Max",false,x,y);
+        if(over(x,y,64,QTY_Y,133,16))tip("Quantity","Type or scroll","Shift ±16  ·  Ctrl ±64");
+
+        frame(g,11,72,186,31,WELL,LINE);
+        g.fill(120,77,121,98,LINE);
+        text(g,sell?"Est. payout":"Total",17,77,MUTED);
+        String total=ready&&b.accepted()>0?(sell?spurs(b.total()):Long.toString(b.total()))+" sp":"—";
+        String shown=sell&&ready&&b.accepted()>0?decimal(b.total()/(double)Market.UNIT)+" sp":total;
+        text(g,fit(shown,98),17,90,GOLD);
+        text(g,sell?"Payout in":"Price",127,77,MUTED);
+        text(g,fit(sell?b.seconds()+"s":decimal(r.price())+" sp",65),127,90,CREAM);
+        if(over(x,y,11,72,186,31)){
+            if(sell){
+                tooltipAccent=accent(r.category());
+                tooltip=new ArrayList<>();
+                tooltip.add(line("This submission   "+total,GOLD));
+                if(ready&&b.accepted()>0&&r.mine()>0){
+                    long combined=dev.bruz.economy.core.Clearing.payout(r.reserve(),r.mine()+b.accepted(),r.supply()+b.accepted());
+                    tooltip.add(Component.literal("All yours   ≈ "+spurs(combined)+" sp"));
+                }
+                tooltip.add(Component.literal("Pool   "+spurs(r.reserve())+" sp"));
+                if(r.last()>=0)tooltip.add(Component.literal("Last price   "+decimal(r.last())+" sp"));
+                if(r.settled()>0)tooltip.add(Component.literal("Last payout   "+spurs(r.earnings())+" sp for "+r.settled()));
+                tooltip.add(Component.literal("Final payout can change."));
+            }else tip("Total   "+total,"Price   "+decimal(r.price())+" Spurs");
         }
-        text(g,r.sell()?"Owned":"Qty",12,80,MUTED);
-        if(r.sell())text(g,fit(Integer.toString(held(r)),39),12,89,CREAM);
-        control(g,53,80,20,"-",false,x,y);
-        art(g,76,80,398,118,56,16);
-        control(g,135,80,20,"+",false,x,y);
-        control(g,159,80,34,"Max",false,x,y);
-        if(over(x,y,53,80,103,16))tip("Quantity","Type, scroll or use ±","Shift ±16 · Ctrl ±64");
-        String note=stale()?"Market data stale":b.funds()<0?"Trading paused":quantity==0?"Enter quantity":
-            !b.message().isEmpty()?b.message():busy()||!ready?"Calculating…":b.accepted()==0?
-            (r.remaining()==0?(r.sell()?"Demand unavailable":"Settlement unavailable"):"Try more units"):!can?(r.sell()?"Not enough items":"Insufficient funds"):
-            b.accepted()<quantity?"Partial fill: "+b.accepted()+" / "+quantity:"";
-        if(!note.isEmpty())center(g,fit(note,184),104,101,GOLD);
-        else if(r.sell())center(g,r.reserve()==0?"Zero reserve · may pay 0":"Final payout varies · no returns",104,101,MUTED);
-        if(r.sell()){
-            text(g,"Claim",12,116,MUTED);
-            right(g,fit(spurs(b.claim())+" sp",128),196,116,CREAM);
-        }else if(ready&&b.accepted()>0){
-            text(g,"Total · "+b.accepted()+" units",12,116,MUTED);
-            right(g,fit(b.total()+" sp",78),196,116,GOLD);
+        text(g,"Owned  "+owned,12,107,MUTED);
+        String info=sell?"Submitted  "+r.mine():ready?"Buying  "+b.accepted():"";
+        right(g,fit(info,100),196,107,CREAM);
+        if(!info.isEmpty()&&over(x,y,96,105,101,12))tip(info);
+        String note=status(b,r,ready,can);
+        if(!note.isEmpty()){
+            center(g,fit(note,184),104,120,can?GOLD:WARNING);
+            if(over(x,y,11,118,186,14))tip(note);
+        }else if(sell)center(g,"Payout varies · No returns",104,120,MUTED);
+
+        String action=sell?"Submit":"Buy";
+        if(!ready&&!stale()&&b.funds()>=0&&quantity>0)action=busy()||changed!=0?"Updating…":"Refresh";
+        else if(ready&&b.accepted()>0)action+=" "+b.accepted();
+        if(sell){
+            control(g,11,FOOTER,67,"Withdraw",false,x,y);
+            if(b.claim()>=Market.UNIT)g.fill(72,FOOTER+3,75,FOOTER+6,GOLD);
+            if(over(x,y,11,FOOTER,67,16))payoutTip();
         }
-        String action=!ready?(r.sell()?"Estimate":"Quote"):r.sell()?"Submit "+b.accepted():"Buy "+b.accepted();
-        if(r.sell()){
-            control(g,11,132,67,payoutLabel(),b.claim()>=Market.UNIT,x,y);
-            if(over(x,y,11,132,67,16))payoutTip();
-            control(g,82,132,115,action,can,x,y);
-            if(over(x,y,82,132,115,16)&&ready&&can)tip("Submit "+b.accepted()+" items","Irreversible. Payout is calculated at clearing.");
-        }else control(g,50,132,108,action,can,x,y);
+        int ax=sell?82:11;
+        control(g,ax,FOOTER,197-ax,action,can,x,y);
+        if(sell&&can&&over(x,y,ax,FOOTER,197-ax,16))tip(action,"Items cannot be returned.","Payout may change.");
     }
     @Override protected void renderBg(GuiGraphics g,float partial,int mx,int my){
         var pose=g.pose();pose.pushPose();pose.translate(leftPos,topPos,0);
         int x=mx-leftPos,y=my-topPos;
-        art(g,0,0,0,0,208,160);if(search.visible)art(g,92,27,348,145,105,16);
+        panel(g,imageWidth,imageHeight);
         Board b=menu.board;
-        text(g,fit(title.getString(),vendor?119:164),26,12,CREAM);
-        if(vendor&&b!=null){
-            right(g,b.funds()<0?"Paused":fit(""+b.funds(),36),195,12,GOLD);
-            art(g,147,11,345,96,12,10);
-            if(over(x,y,140,7,56,15)&&b.funds()>=0)tip(b.funds()+" spurs");
-        }
+        String funds=vendor&&b!=null?(b.funds()<0?"Paused":b.funds()+" sp"):"";
+        int titleWidth=146-(funds.isEmpty()?0:font.width(fit(funds,63))+5);
+        String heading=title.getString();
+        if(vendor&&font.width(heading)>titleWidth)heading="Bruz Exchange";
+        text(g,fit(heading,titleWidth),26,11,CREAM);
+        right(g,fit(funds,63),175,11,GOLD);
+        if(vendor&&b!=null&&over(x,y,10,7,166,16))
+            tip(title.getString(),b.funds()<0?"Trading paused":"Bank   "+b.funds()+" Spurs","Available   "+spurs(b.claim())+" Spurs");
+        control(g,181,HELP_Y,16,"?",false,x,y);
+        if(over(x,y,181,HELP_Y,16,16))tip("Guide");
         List<Row> rows=visible();
         Row r=rows.stream().filter(v->v.id().equals(selected)).findFirst().orElse(null);
-        if(r==null)grid(g,rows,x,y);else order(g,r,x,y);
+        if(r==null){
+            if(!selected.isEmpty())back();
+            grid(g,rows,x,y);
+        }else order(g,r,x,y);
         pose.popPose();
     }
     private void back(){selected="";changed=0;mode();}
     private void flip(int step){page=Math.clamp(page+step,0,Math.max(0,(visible().size()-1)/SIZE));}
     @Override public boolean mouseClicked(double mx,double my,int key){
+        int x=(int)mx-leftPos,y=(int)my-topPos;
+        if(help){help=false;return true;}
+        if(over(x,y,181,HELP_Y,16,16)){setFocused(null);help=true;return true;}
         EditBox input=search.visible?search:amount;
-        if(input.isMouseOver(mx,my)){
+        if(search.visible?over(x,y,92,27,105,16):over(x,y,85,QTY_Y,42,16)){
             setFocused(input);input.setFocused(true);
             if(key==1)input.setValue("");else input.mouseClicked(mx,my,key);
             return true;
         }
         setFocused(null);
-        int x=(int)mx-leftPos,y=(int)my-topPos;
         var rows=visible();
         if(!selected.isEmpty()){
-            if(over(x,y,11,27,20,16)||key==1){back();return true;}
+            if(over(x,y,11,28,20,16)||key==1){back();return true;}
             int step=hasControlDown()?64:hasShiftDown()?16:1;
-            if(over(x,y,53,80,20,16)||over(x,y,135,80,20,16))
+            if(over(x,y,64,QTY_Y,19,16)||over(x,y,129,QTY_Y,19,16))
                 amount.setValue(""+Math.clamp(quantity+(x<100?-step:step),1,Market.MAX_ORDER));
-            else if(over(x,y,159,80,34,16)){
+            else if(over(x,y,151,QTY_Y,46,16)){
                 for(Row r:rows)if(r.id().equals(selected))
                     amount.setValue(""+Math.clamp(Math.min(r.remaining(),r.sell()?held(r):r.icon().getMaxStackSize()),1,Market.MAX_ORDER));
-            }else if(tab==0&&over(x,y,11,132,67,16))withdraw();
-            else if(tab==0?over(x,y,82,132,115,16):over(x,y,50,132,108,16)){
+            }else if(tab==0&&over(x,y,11,FOOTER,67,16))withdraw();
+            else if(over(x,y,tab==0?82:11,FOOTER,tab==0?115:186,16)){
                 Board b=menu.board;
                 if(!quoted(b))request(false);
-                else if(!busy()&&!stale()&&b.accepted()>0)
-                    for(Row r:rows)if(r.id().equals(selected)&&(r.sell()?held(r)>=b.accepted():b.funds()>=b.total()))request(true);
+                else for(Row r:rows)if(r.id().equals(selected)&&canTrade(b,r))request(true);
             }
         }else if(over(x,y,10,27,79,16)){
             tab=x<50?0:1;search.setValue("");reset();
         }else if(vendor&&tab==0&&over(x,y,75,134,67,16))withdraw();
         else if(over(x,y,11,134,vendor&&tab==0?61:68,16)){sort=(sort+1)%SORT.length;reset();}
-        else if(over(x,y,vendor&&tab==0?144:118,134,17,16))flip(-1);
-        else if(over(x,y,180,134,17,16))flip(1);
+        else if(over(x,y,145,134,16,16))flip(-1);
+        else if(over(x,y,181,134,16,16))flip(1);
         else if(vendor&&over(x,y,12,46,184,84)){
             int index=page*SIZE+(y-46)/21*8+(x-12)/23;
-            if(index<rows.size()){
+            if((x-12)%23<22&&(y-46)%21<20&&index<rows.size()){
                 selected=rows.get(index).id();quantity=1;amount.setValue("1");mode();request(false);
             }
         }
         return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy){
+        if(help)return true;
         if(dy==0)return false;
         if(selected.isEmpty())flip(dy>0?-1:1);
         else {
@@ -314,6 +362,7 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         return true;
     }
     @Override public boolean keyPressed(int key,int scan,int mods){
+        if(help){if(key==256||key==257)help=false;return true;}
         if(key==256&&!selected.isEmpty()){back();return true;}
         if(getFocused() instanceof EditBox box&&key!=256){
             if(key==257||key==335)setFocused(null);else box.keyPressed(key,scan,mods);
@@ -321,10 +370,11 @@ public final class ExchangeScreen extends AbstractContainerScreen<TerminalMenu> 
         }
         return super.keyPressed(key,scan,mods);
     }
-    @Override public boolean charTyped(char c,int mods){return getFocused() instanceof EditBox box&&box.charTyped(c,mods);}
+    @Override public boolean charTyped(char c,int mods){return help||getFocused() instanceof EditBox box&&box.charTyped(c,mods);}
     @Override protected void renderLabels(GuiGraphics g,int x,int y){}
     @Override public void render(GuiGraphics g,int mx,int my,float partial){
         tooltip=null;tooltipAccent=GOLD;super.render(g,mx,my,partial);
-        if(tooltip!=null)ExchangeStyle.tooltip(g,font,tooltip,mx,my,width,height,tooltipAccent);
+        if(help)guide(g);
+        else if(tooltip!=null)ExchangeStyle.tooltip(g,font,tooltip,mx,my,width,height,tooltipAccent);
     }
 }

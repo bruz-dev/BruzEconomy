@@ -11,23 +11,23 @@ import net.minecraft.world.item.*;
 import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.*;
 import java.util.function.Consumer;
+import static dev.bruz.economy.ExchangeStyle.*;
 
 /** The operator's side of the exchange. All mutations are single server-validated edits. */
 final class AdminScreen extends Screen {
-    private static final ResourceLocation ART=ResourceLocation.fromNamespaceAndPath("bruzeconomy","textures/gui/exchange.png");
-    private static final int GOLD=0xfff7cf80,CREAM=0xffffedd0,MUTED=0xffc29b83,INK=0xff43231b;
+    private boolean help;
     private static final String[] TABS={"Sell","Buy","Recipes","Policy","Budget"};
-    private static final String[] LABELS={"Trading","Spurs / hour","Clear seconds","Trends",
+    private static final String[] LABELS={"Trading","Spurs / hour","Payout interval","Trends",
         "Trend curve","Stock estimate"};
-    private static final String[] HINTS={"Allow players to trade","Per active player-hour • up to 6 decimals","15 to 3600 • multiples of 15",
-        "Enable or freeze all trends","Edit horizon weights","Ledger correction only. No bank transfer"};
+    private static final String[] HINTS={"Allow players to trade","Spurs per active player-hour","15–3600s in steps of 15",
+        "Enable or freeze all trends","Edit horizon weights","Ledger only · No bank transfer"};
     private enum Mode { LIST, PICK, POOL, FIELD, RULE, REMOVE, CUSTOM, BUDGET, NODE, CELL, MEMBER_REMOVE, CURVE }
     private double[] weights;
     private int drag=-1;
     private final List<String> groups=new ArrayList<>();
     private final Map<String,List<String>> members=new TreeMap<>();
-    private int sheetWidth,sheetHeight,column,row,tipAccent=GOLD;
-    private String addGroup="",cellKind="";
+    private int sheetWidth,sheetHeight,firstGroup,row,tipAccent=GOLD;
+    private String selectedGroup="",addGroup="",cellKind="";
     private boolean sheetFlow(){return tab==4;}
     private record Entry(String key,ItemStack icon,String name){}
     private record Hit(int x,int y,int w,int h,Runnable action){
@@ -46,7 +46,10 @@ final class AdminScreen extends Screen {
     void update(Admin.Panel data){
         panel=data;busy=false;
         if(data.notice().equals("Queued")){
-            if(sheetFlow())budget();else browse(tab);
+            if(sheetFlow()){
+                if(mode==Mode.NODE&&key.startsWith("group."))selectedGroup=draft[0];
+                budget();
+            }else browse(tab);
         }
         if(data.notice().equals("Saved")||data.notice().equals("Recipes updated")||data.notice().equals("Settings changed")||data.notice().equals("Stock changed"))browse(tab);
         notice=data.notice();
@@ -55,7 +58,7 @@ final class AdminScreen extends Screen {
     @Override protected void init(){layout();}
     private void browse(int next){
         tab=next;page=0;query="";notice="";addGroup="";
-        if(next==4){column=row=0;budget();return;}
+        if(next==4){firstGroup=row=0;selectedGroup="";budget();return;}
         mode=Mode.LIST;layout();
     }
     private void back(){
@@ -78,9 +81,9 @@ final class AdminScreen extends Screen {
         box.setResponder(setter);addRenderableWidget(box);
     }
     private void layout(){
-        sheetWidth=Math.max(208,Math.min(width-16,780));
-        sheetHeight=Math.max(160,Math.min(height-16,430));
-        if(mode==Mode.BUDGET)clampSheet();
+        sheetWidth=Math.max(208,Math.min(width-16,584));
+        sheetHeight=Math.max(160,Math.min(height-16,270));
+        if(mode==Mode.BUDGET)revealGroup();
         left=(width-(mode==Mode.BUDGET?sheetWidth:208))/2;
         top=(height-(mode==Mode.BUDGET?sheetHeight:160))/2;
         clearWidgets();setFocused(null);hits.clear();
@@ -172,8 +175,7 @@ final class AdminScreen extends Screen {
         if(k.equals("curve")){weights=Budget.curve(value);mode=Mode.CURVE;drag=-1;}
         layout();
     }
-    private void art(GuiGraphics g,int x,int y,int u,int v,int w,int h){g.blit(ART,x,y,u,v,w,h,512,256);}
-    private String fit(String s,int w){return font.width(s)>w?font.plainSubstrByWidth(s,w-6)+"..":s;}
+    private String fit(String s,int w){return ExchangeStyle.fit(font,s,w);}
     private void draw(GuiGraphics g,String s,int x,int y,int color){g.drawString(font,s,x,y,color,false);}
     private void center(GuiGraphics g,String s,int x,int y,int color){draw(g,s,x-font.width(s)/2,y,color);}
     private boolean hot(int x,int y,int w,int h){return mx>=x&&my>=y&&mx<x+w&&my<y+h;}
@@ -187,23 +189,17 @@ final class AdminScreen extends Screen {
     }
     private void button(GuiGraphics g,int x,int y,int w,String s,boolean gold,Runnable action){
         hits.add(new Hit(x,y,w,16,action));
-        int u=gold?312:287;
-        art(g,x,y,u,94,4,16);
-        for(int dx=4;dx<w-4;dx++)art(g,x+dx,y,u+6,94,1,16);
-        art(g,x+w-4,y,u+16,94,4,16);
-        if(hot(x,y,w,16))g.fill(x+2,y+2,x+w-2,y+14,0x28ffdd8a);
-        center(g,fit(s,w-5),x+w/2,y+4,gold?INK:CREAM);
+        ExchangeStyle.button(g,font,x,y,w,s,gold,hot(x,y,w,16));
     }
     private void inset(GuiGraphics g,int x,int y,int w){
-        art(g,x,y,398,118,4,16);
-        for(int dx=4;dx<w-4;dx++)art(g,x+dx,y,405,118,1,16);
-        art(g,x+w-4,y,450,118,4,16);
+        ExchangeStyle.inset(g,x,y,w,hot(x,y,w,16)||getFocused() instanceof EditBox box
+            &&box.getY()==top+y+4&&box.getX()>=left+x&&box.getX()<left+x+w);
     }
     private int pages(){return tab==3?1:Math.max(1,(filtered.size()+31)/32);}
     private void flip(int direction){page=Math.clamp(page+direction,0,pages()-1);}
     private void tabs(GuiGraphics g){
         int x=10;
-        int[] widths={32,32,44,37,43};
+        int[] widths={29,29,44,37,41};
         for(int i=0;i<TABS.length;i++){
             int n=i,w=widths[i];
             button(g,x,27,w,TABS[i],tab==i,()->browse(n));x+=w+2;
@@ -224,10 +220,13 @@ final class AdminScreen extends Screen {
                 String k=n==Admin.POLICY.size()?"stock":Admin.POLICY.get(n);
                 String v=panel.values().get(k);
                 if(n==0)v=Boolean.parseBoolean(v)?"Open":"Paused";
+                if(n==2)v+="s";
+                if(n==3)v=Boolean.parseBoolean(v)?"On":"Off";
+                if(n==4)v="Edit";
                 boolean hover=hot(12,y,184,16);
-                g.fill(12,y,196,y+16,hover?0xff694232:0xff3c282a);
+                g.fill(12,y,196,y+16,hover?HOVER:CELL);
                 draw(g,LABELS[n],18,y+5,CREAM);
-                String show=fit(v,77);draw(g,show,190-font.width(show),y+5,GOLD);
+                String show=fit(v,Math.min(77,164-font.width(LABELS[n])));draw(g,show,190-font.width(show),y+5,GOLD);
                 if(hover)hint(HINTS[n]);
                 hits.add(new Hit(12,y,184,16,()->field(k)));
             }
@@ -236,7 +235,7 @@ final class AdminScreen extends Screen {
             for(int i=0;i<32;i++){
                 int x=12+23*(i%8),y=46+21*(i/8),n=page*32+i;
                 boolean hover=hot(x,y,22,20)&&n<filtered.size();
-                art(g,x,y,hover?372:348,118,22,20);
+                g.fill(x,y,x+22,y+20,hover?HOVER:WELL);
                 if(n>=filtered.size())continue;
                 var e=filtered.get(n);
                 if(tab!=2&&mode!=Mode.PICK)ExchangeStyle.slot(g,x,y,22,20,category(e.key),hover);
@@ -247,16 +246,17 @@ final class AdminScreen extends Screen {
                     categoryHint(category(e.key),e.name,
                         mode==Mode.PICK?e.key:tab==2?e.key:ExchangeStyle.label(category(e.key)),
                         tab==2?(mode==Mode.PICK?"Disable":"Restore"):
-                        rate==null?"Click to configure":String.format(Locale.ROOT,"%.3f Spurs / unit",Double.parseDouble(rate)));
+                        rate==null?"Configure":"Price   "+number(rate)+" Spurs");
                 }
             }
             if(filtered.isEmpty())center(g,"No matches",104,83,CREAM);
-            art(g,11,134,348,145,105,16);
+            ExchangeStyle.search(g,11,134,hot(11,134,105,16)||getFocused() instanceof EditBox);
+            if(mode==Mode.LIST&&hot(118,134,25,16))hint(tab==2?"Block recipe":"Add listing");
             if(mode==Mode.LIST)button(g,118,134,25,"+",true,()->{mode=Mode.PICK;query="";page=0;outputs=false;notice="";layout();});
         }
         if(pages()>1){
             button(g,145,134,16,"<",false,()->flip(-1));
-            center(g,""+(page+1),170,138,GOLD);
+            center(g,fit(""+(page+1),20),171,138,CREAM);
             if(hot(161,134,19,16))hint((page+1)+" / "+pages());
             button(g,181,134,16,">",false,()->flip(1));
         }
@@ -274,18 +274,37 @@ final class AdminScreen extends Screen {
             List<String> list=members.get(values.get(k));
             if(list!=null)list.add(k.substring(7));
         }
-        layout();clampSheet();
+        if(!groups.contains(selectedGroup)){
+            selectedGroup=groups.isEmpty()?"":groups.getFirst();
+            row=0;
+        }
+        layout();
     }
-    private int columns(){return Math.max(1,(sheetWidth-80)/112);}
-    private int itemStart(){return sheetHeight>=220?151:119;}
-    private int rows(){return Math.max(1,(sheetHeight-itemStart()-19)/21);}
-    private int maxRows(){return members.values().stream().mapToInt(List::size).max().orElse(0);}
+    private int railWidth(){return Math.clamp((sheetWidth-26)*37/100,75,190);}
+    private int bodyY(){return sheetHeight>=204?80:68;}
+    private int itemY(){return bodyY()+(sheetHeight>=186?54:38);}
+    private int listRows(int start,int step,int count){
+        int space=sheetHeight-start-9;
+        // Reserve space for the pager only when the whole list cannot fit.
+        return Math.max(1,(space-(count>space/step?20:0))/step);
+    }
+    private int categoryRows(){return listRows(bodyY()+21,19,groups.size());}
+    private int itemRows(){return listRows(itemY(),21,resources().size());}
+    private List<String> resources(){return members.getOrDefault(selectedGroup,List.of());}
+    private void revealGroup(){
+        int index=groups.indexOf(selectedGroup);
+        if(index<firstGroup)firstGroup=index;
+        if(index>=firstGroup+categoryRows())firstGroup=index-categoryRows()+1;
+        clampSheet();
+    }
     private void clampSheet(){
-        column=Math.clamp(column,0,Math.max(0,groups.size()-columns()));
-        row=Math.clamp(row,0,Math.max(0,maxRows()-rows()));
+        firstGroup=Math.clamp(firstGroup,0,Math.max(0,groups.size()-categoryRows()));
+        row=Math.clamp(row,0,Math.max(0,resources().size()-itemRows()));
     }
-    private void moveColumn(int d){column+=d;clampSheet();}
-    private void moveRow(int d){row+=d;clampSheet();}
+    private void scrollList(boolean categories,int delta){
+        if(categories)firstGroup+=delta;else row+=delta;
+        clampSheet();
+    }
     private String number(String v){
         try{return new java.math.BigDecimal(v).setScale(6,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();}
         catch(RuntimeException e){return "—";}
@@ -311,82 +330,142 @@ final class AdminScreen extends Screen {
     private void addItem(String group){
         addGroup=group;mode=Mode.PICK;page=0;query="";notice="";layout();
     }
-    private void tableCell(GuiGraphics g,int x,int y,int w,int h,String value,int color,Runnable action){
-        boolean hover=action!=null&&hot(x,y,w,h);
-        ExchangeStyle.frame(g,x,y,w,h,hover?0xff524048:ExchangeStyle.CELL,ExchangeStyle.LINE);
-        draw(g,fit(value,w-8),x+4,y+(h-8)/2,color);
-        if(action!=null)hits.add(new Hit(x,y,w,h,action));
+    private double share(String group){return Double.parseDouble(panel.values().get("group."+group));}
+    private String percent(double n){
+        return n>0&&n<.01?"<0.01%":java.math.BigDecimal.valueOf(n).setScale(2,java.math.RoundingMode.HALF_UP)
+            .stripTrailingZeros().toPlainString()+"%";
+    }
+    private void funding(GuiGraphics g){
+        int w=sheetWidth,rateW=Math.min(155,(w-26)/2),x=16+rateW,end=w-10;
+        boolean tall=bodyY()==80;
+        String rate=number(panel.values().get("hourlyRate"));
+        String unit=rateW>=128?" sp / player-hour":" sp / h";
+        button(g,10,tall?52:47,rateW,rate+unit,false,()->field("hourlyRate"));
+        if(hot(10,tall?52:47,rateW,16))hint("Hourly budget",rate+" Spurs per active player","Edit funding");
+        double total=groups.stream().mapToDouble(this::share).sum();
+        boolean scaled=total>100.00000001;
+        String summary=percent(total)+(scaled?" scaled":" assigned");
+        if(tall){
+            draw(g,fit(summary,end-x),x,49,scaled?WARNING:CREAM);
+            String free=percent(Math.max(0,100-total))+" free";
+            if(!scaled&&font.width(summary)+font.width(free)+9<=end-x)draw(g,free,end-font.width(free),49,MUTED);
+        }
+        int y=tall?62:51;
+        g.fill(x,y,end,y+7,LINE);
+        double used=0;
+        int start=x;
+        for(String group:groups){
+            used+=share(group);
+            int stop=x+(int)Math.round((end-x)*used/Math.max(100,total));
+            if(stop>start){
+                g.fill(start,y,stop,y+7,accent(group));
+                if(hot(start,y,stop-start,7))categoryHint(group,label(group),percent(share(group))+" assigned",summary);
+                hits.add(new Hit(start,y,stop-start,7,()->selectGroup(group)));
+            }
+            start=stop;
+        }
+        if(hot(x,47,end-x,bodyY()-47)&&tip==null)hint(summary,panel.values().getOrDefault("assigned",""));
+    }
+    private void selectGroup(String group){
+        selectedGroup=group;row=0;notice="";revealGroup();
+    }
+    private void pager(GuiGraphics g,int x,int w,boolean categories,int first,int count,int total){
+        if(total<=count)return;
+        int y=sheetHeight-25;
+        button(g,x,y,16,"↑",false,()->scrollList(categories,-count));
+        button(g,x+w-16,y,16,"↓",false,()->scrollList(categories,count));
+        String range=(first+1)+"–"+Math.min(total,first+count)+" / "+total;
+        center(g,fit(range,w-36),x+w/2,y+4,MUTED);
+        if(hot(x,y,w,16))hint(categories?"Categories":"Items",range);
+    }
+    private void categories(GuiGraphics g,int w){
+        int top=bodyY();
+        button(g,10,top,w,"+ Category",true,()->editNode(""));
+        for(int i=0;i<categoryRows()&&i+firstGroup<groups.size();i++){
+            String group=groups.get(firstGroup+i);
+            int y=top+21+i*19,a=accent(group);
+            boolean selected=group.equals(selectedGroup),hover=hot(10,y,w,18);
+            g.fill(10,y,10+w,y+18,hover?HOVER:selected?CELL:WELL);
+            g.fill(10,y,13,y+18,a);
+            if(selected)g.renderOutline(10,y,w,18,a);
+            double allocation=share(group);
+            String amount=percent(allocation);
+            if(w<120&&allocation>=1&&font.width(label(group))+font.width(amount)+15>w)
+                amount=Math.round(allocation)+"%";
+            int priceW=Math.min(font.width(amount),w/2-4);
+            draw(g,fit(label(group),w-priceW-15),17,y+5,selected?CREAM:MUTED);
+            draw(g,fit(amount,priceW),10+w-priceW-4,y+5,selected?GOLD:a);
+            if(hover)categoryHint(group,label(group),"Allocation   "+number(panel.values().get("group."+group))+"%",
+                "Target   "+nominal(group)+" sp/h","Effective   "+number(panel.values().get("demand."+group))+" sp/h");
+            hits.add(new Hit(10,y,w,18,()->selectGroup(group)));
+        }
+        pager(g,10,w,true,firstGroup,categoryRows(),groups.size());
+    }
+    private void metric(GuiGraphics g,int x,int w,String title,String amount,String hint,Runnable edit){
+        int y=bodyY()+21,h=itemY()-y-3;
+        boolean hover=hot(x,y,w,h);
+        frame(g,x,y,w,h,hover&&edit!=null?HOVER:WELL,hover&&edit!=null?GOLD:LINE);
+        if(h>=28)center(g,fit(title,w-4),x+w/2,y+5,MUTED);
+        String shown=amount;
+        if(amount.endsWith("%"))shown=percent(share(selectedGroup));
+        else if(amount.contains("."))
+            shown=new java.math.BigDecimal(amount).round(new java.math.MathContext(4)).stripTrailingZeros().toPlainString();
+        center(g,fit(shown,w-6),x+w/2,y+h-12,edit==null?CREAM:GOLD);
+        if(hover)categoryHint(selectedGroup,title+"   "+amount,hint);
+        if(edit!=null)hits.add(new Hit(x,y,w,h,edit));
+    }
+    private void selectedCategory(GuiGraphics g,int x,int w){
+        int y=bodyY(),a=accent(selectedGroup),addW=w>=155?51:20;
+        String group=selectedGroup;
+        button(g,x,y,w-addW-3,label(group),false,()->editNode(group));
+        g.fill(x,y,x+3,y+16,a);
+        if(hot(x,y,w-addW-3,16))categoryHint(group,label(group),"Edit name, share or trends",
+            "Effective   "+number(panel.values().get("demand."+group))+" sp/h");
+        button(g,x+w-addW,y,addW,addW==20?"+":"+ Item",false,()->addItem(group));
+        if(hot(x+w-addW,y,addW,16))hint("Add item",label(group));
+        int n=w>=168?3:2,step=(w+3)/n;
+        metric(g,x,step-3,"Share",number(panel.values().get("group."+group))+"%","Edit allocation",()->editCell(group,"share"));
+        metric(g,x+step,step-3,"Target/h",nominal(group),"Before scaling and trends",()->editCell(group,"demand"));
+        if(n==3)metric(g,x+2*step,w-2*step,"Effective",number(panel.values().get("demand."+group)),
+            "Projected after scaling and trends",null);
+        var ids=resources();
+        if(ids.isEmpty())center(g,"No items",x+w/2,itemY()+6,MUTED);
+        for(int i=0;i<itemRows()&&row+i<ids.size();i++){
+            int yy=itemY()+21*i;
+            String id=ids.get(row+i);
+            ItemStack stack=icon("good."+id);
+            String name=stack.isEmpty()?id:stack.getHoverName().getString();
+            String weight=number(panel.values().get("weight."+id));
+            String badge=fit("×"+weight,Math.min(65,w/3));
+            boolean hover=hot(x,yy,w,20);
+            g.fill(x,yy,x+w,yy+20,hover?HOVER:i%2==0?CELL:WELL);
+            slot(g,x,yy,21,20,group,hover);
+            g.renderItem(stack,x+3,yy+2);
+            draw(g,fit(name,w-35-font.width(badge)),x+25,yy+6,CREAM);
+            draw(g,badge,x+w-5-font.width(badge),yy+6,a);
+            if(hover){
+                String[] trend=panel.values().getOrDefault("trend."+id,Budget.DEFAULT_TREND).split(",");
+                categoryHint(group,name,"Weight   "+weight,"Volatility   "+(Boolean.parseBoolean(trend[0])?number(trend[1])+"%":"Off"),
+                    panel.values().getOrDefault("share."+id,""));
+            }
+            hits.add(new Hit(x,yy,w,20,()->editNode(id)));
+        }
+        pager(g,x,w,false,row,itemRows(),ids.size());
     }
     private void sheet(GuiGraphics g){
-        int w=sheetWidth,h=sheetHeight;
-        ExchangeStyle.frame(g,0,0,w,h,ExchangeStyle.PANEL,ExchangeStyle.LINE);
-        draw(g,fit(notice.isEmpty()?"Demand budget":notice,w-94),10,9,CREAM);
-        button(g,w-80,4,70,"+ Category",true,()->editNode(""));
         tabs(g);
-        // Total funding feeds the configured allocations; click the amount to edit it.
-        String rate=number(panel.values().get("hourlyRate"));
-        int totalWidth=Math.min(w-20,200);
-        tableCell(g,10,46,totalWidth,17,rate+" Spurs / player-hour",GOLD,()->field("hourlyRate"));
-        if(hot(10,46,totalWidth,17))hint("Main demand budget","Click to edit funding per active player-hour",panel.values().getOrDefault("assigned",""));
-        if(w>=330)draw(g,fit(notice.isEmpty()?panel.values().getOrDefault("assigned",""):notice,w-totalWidth-31),totalWidth+18,51,MUTED);
-        else if(!notice.isEmpty()&&hot(10,4,w-92,16))hint(notice);
-        int y0=66,rail=70,cols=columns(),cw=(w-rail-9)/cols;
-        boolean full=h>=220;
-        int lineH=full?17:12;
-        draw(g,"Category",10,y0+2,MUTED);
-        draw(g,"Allocation",10,y0+lineH+2,MUTED);
-        draw(g,"Target / h",10,y0+2*lineH+2,MUTED);
-        if(full)draw(g,"Effective / h",10,y0+3*lineH+2,MUTED);
-        int itemY=itemStart(),shown=rows();
-        for(int c=0;c<cols&&column+c<groups.size();c++){
-            String group=groups.get(column+c);
-            int x=rail+c*cw,colW=cw-2,a=ExchangeStyle.accent(group);
-            tableCell(g,x,y0,colW,lineH,ExchangeStyle.label(group),a,()->editNode(group));
-            g.fill(x,y0,x+colW,y0+1,a);
-            tableCell(g,x,y0+lineH,colW,lineH,number(panel.values().get("group."+group))+"%",GOLD,()->editCell(group,"share"));
-            tableCell(g,x,y0+2*lineH,colW,lineH,nominal(group),GOLD,()->editCell(group,"demand"));
-            if(full)tableCell(g,x,y0+3*lineH,colW,lineH,number(panel.values().get("demand."+group)),CREAM,null);
-            if(hot(x,y0,colW,(full?4:3)*lineH))categoryHint(group,ExchangeStyle.label(group),
-                panel.values().getOrDefault("share."+group,""),
-                "Target is before scaling; effective includes trends.","Click name to edit volatility or remove.");
-            button(g,x,itemY-17,colW,"+ Item",false,()->addItem(group));
-            var ids=members.get(group);
-            for(int i=0;i<shown;i++){
-                int yy=itemY+21*i;
-                if(row+i>=ids.size()){tableCell(g,x,yy,colW,20,"",MUTED,null);continue;}
-                String id=ids.get(row+i),k="good."+id;
-                ItemStack stack=icon(k);
-                boolean hover=hot(x,yy,colW,20);
-                ExchangeStyle.frame(g,x,yy,colW,20,hover?0xff524048:ExchangeStyle.CELL,ExchangeStyle.LINE);
-                ExchangeStyle.slot(g,x+1,yy,20,20,group,hover);
-                g.renderItem(stack,x+3,yy+2);
-                draw(g,fit(stack.isEmpty()?id:stack.getHoverName().getString(),colW-27),x+24,yy+2,CREAM);
-                String[] trend=panel.values().getOrDefault("trend."+id,Budget.DEFAULT_TREND).split(",");
-                String metrics="W "+number(panel.values().get("weight."+id))+" · V "+(Boolean.parseBoolean(trend[0])?number(trend[1])+"%":"off");
-                draw(g,fit(metrics,colW-27),x+24,yy+11,MUTED);
-                if(hover)categoryHint(group,stack.isEmpty()?id:stack.getHoverName().getString(),
-                    "Weight "+number(panel.values().get("weight."+id))+" · Volatility "+(Boolean.parseBoolean(trend[0])?number(trend[1])+"%":"off"),panel.values().getOrDefault("share."+id,""),
-                    "Click to edit category, weight or volatility");
-                hits.add(new Hit(x,yy,colW,20,()->editNode(id)));
-            }
-        }
-        if(groups.isEmpty())draw(g,fit("Add a category to begin",w-rail-10),rail,y0+5,CREAM);
-        for(int i=0;i<shown;i++)draw(g,""+(row+i+1),10,itemY+6+21*i,MUTED);
-        int footer=h-19;
-        button(g,10,footer,18,"<",false,()->moveColumn(-1));
-        if(hot(10,footer,109,16))hint("Category columns","Shift + scroll to move horizontally");
-        center(g,groups.isEmpty()?"0":(column+1)+"–"+Math.min(groups.size(),column+cols)+"/"+groups.size(),64,footer+4,CREAM);
-        button(g,101,footer,18,">",false,()->moveColumn(1));
-        button(g,w-83,footer,18,"↑",false,()->moveRow(-1));
-        button(g,w-62,footer,18,"↓",false,()->moveRow(1));
-        draw(g,""+(row+1),w-39,footer+4,MUTED);
+        funding(g);
+        int rail=railWidth(),x=rail+16;
+        categories(g,rail);
+        if(groups.isEmpty())center(g,"No categories",x+(sheetWidth-10-x)/2,bodyY()+25,MUTED);
+        else selectedCategory(g,x,sheetWidth-10-x);
     }
     private void node(GuiGraphics g){
         boolean group=key.startsWith("group.");
         button(g,10,27,20,"<",false,this::budget);
-        draw(g,fit(group?"Category settings":key.substring(7),155),36,31,GOLD);
-        draw(g,group?"Name":"Category",16,44,MUTED);
-        draw(g,group?"Share %":"Weight",group?132:124,44,MUTED);
+        draw(g,fit(group?"Category":entry("good."+key.substring(7),icon("good."+key.substring(7))).name,155),36,31,GOLD);
+        draw(g,group?"Name":"Category",16,46,MUTED);
+        draw(g,group?"Share %":"Weight",group?132:124,46,MUTED);
         if(group){inset(g,14,55,104);inset(g,128,55,63);}
         else{inset(g,14,55,94);inset(g,120,55,71);}
         draw(g,"Trend volatility %",16,80,MUTED);
@@ -394,7 +473,7 @@ final class AdminScreen extends Screen {
         boolean on=Boolean.parseBoolean(draft[2]);
         button(g,137,94,56,on?"On":"Off",on,()->draft[2]=Boolean.toString(!on));
         if(!group||key.length()>6)button(g,11,134,60,"Remove",false,()->{mode=Mode.MEMBER_REMOVE;layout();});
-        button(g,84,134,111,"Queue change",true,()->{
+        button(g,84,134,111,"Queue",true,()->{
             draft[0]=draft[0].toLowerCase(Locale.ROOT);
             if(!draft[0].matches("[a-z0-9 _-]{1,32}")){notice="Enter a category name";return;}
             send(key,String.join(",",draft));
@@ -403,10 +482,10 @@ final class AdminScreen extends Screen {
     private void cell(GuiGraphics g){
         button(g,10,27,20,"<",false,this::budget);
         draw(g,fit(ExchangeStyle.label(key),153),36,31,GOLD);
-        center(g,cellKind.equals("share")?"Configured allocation (%)":"Target Spurs / player-hour",104,58,CREAM);
+        center(g,cellKind.equals("share")?"Share (%)":"Target (Spurs per hour)",104,58,CREAM);
         inset(g,19,78,170);
         center(g,fit("Current "+number(previous),174),104,108,MUTED);
-        button(g,53,134,102,"Queue change",true,()->{
+        button(g,53,134,102,"Queue",true,()->{
             try{
                 double n=Double.parseDouble(value);
                 if(cellKind.equals("demand")){
@@ -438,8 +517,8 @@ final class AdminScreen extends Screen {
     }
     private void curve(GuiGraphics g){
         button(g,10,27,20,"<",false,this::back);
-        draw(g,"Horizon • 1h to 90d",36,31,GOLD);
-        g.fill(13,44,195,91,0xff3c282a);
+        draw(g,"Trend weights · 1h to 90d",36,31,GOLD);
+        g.fill(13,44,195,91,WELL);
         for(int i=0;i<7;i++){
             int n=i,x=point(i),y=88-(int)Math.min(100,weights[i])*42/100;
             if(i>0)for(int u=point(i-1);u<x;u++){
@@ -487,12 +566,12 @@ final class AdminScreen extends Screen {
             if(tab==0||sheetFlow()){
                 draw(g,"Category",18,50,GOLD);
                 inset(g,16,61,176);
-                if(hot(16,50,84,11))hint("Shared procurement budget category");
+                if(hot(16,50,84,11))hint("Budget category");
                 draw(g,"Automatic pricing",16,89,MUTED);
             }else{
-                draw(g,"Fixed price (Spurs per unit)",18,50,GOLD);
+                draw(g,"Price (Spurs)",18,50,GOLD);
                 inset(g,19,61,170);
-                center(g,"Only operators can change this price",104,90,MUTED);
+                center(g,"Whole Spurs only",104,90,MUTED);
                 if(hot(16,50,176,11))hint("Whole Spurs from 1 to 1,000,000");
             }
             if(!sheetFlow()&&panel.values().containsKey(key))button(g,11,134,60,"Remove",false,()->{mode=Mode.REMOVE;layout();});
@@ -531,36 +610,64 @@ final class AdminScreen extends Screen {
             button(g,53,134,102,action,true,()->send(key,remove?"":restore?"on":"off"));
         }
     }
-    @Override public void render(GuiGraphics g,int x,int y,float partial){
-        hits.clear();tip=null;mx=x-left;my=y-top;
-        g.fill(0,0,width,height,0xa0120e15);
-        g.pose().pushPose();g.pose().translate(left,top,0);
-        if(mode==Mode.BUDGET){
-            sheet(g);g.pose().popPose();
-            if(tip!=null)ExchangeStyle.tooltip(g,font,tip,x,y,width,height,tipAccent);
+    private void showGuide(GuiGraphics g){
+        if(mode==Mode.CURVE){
+            guide(g,font,width,height,"Trend weights","Drag a point up to give that time span more influence.",
+                "The lower chart previews a sample trend. Reset restores the default weights.");
             return;
         }
-        art(g,0,0,0,0,208,160);
-        draw(g,"Exchange desk",26,12,CREAM);
+        if(mode==Mode.NODE){
+            guide(g,font,width,height,"Budget settings","A category receives a share of the hourly budget. Its items split that share by weight.",
+                "Higher volatility lets trends change the split more. Turn it off to use a fixed weight.");
+            return;
+        }
+        switch(tab){
+            case 0 -> guide(g,font,width,height,"Sell listings","Add items or a tag with +. Assign a category to share its budget.",
+                "Prices change with funding and submissions. Removed items keep their reserves.");
+            case 1 -> guide(g,font,width,height,"Buy listings","Add an item with + or select one to edit its price.",
+                "Set a whole number of Spurs per item. Price changes apply immediately.");
+            case 2 -> guide(g,font,width,height,"Recipe rules","Use + to block one recipe by ID or all recipes for an output.",
+                "Select a blocked rule to restore it. Changes reload server data.");
+            case 3 -> guide(g,font,width,height,"Market policy","Set trading and payout timing here. Set hourly funding in Budget.",
+                "Drag the trend points to change how strongly each time span affects demand.",
+                "Stock changes the ledger estimate only.");
+            case 4 -> guide(g,font,width,height,"Budget","Set Spurs per active player-hour. Pick a category, then edit its name, share or target.",
+                "Shares above 100% scale down together. Effective includes trends.",
+                "Item weights split the category budget. Changes apply after payout.");
+        }
+    }
+    @Override public void render(GuiGraphics g,int x,int y,float partial){
+        hits.clear();tip=null;mx=x-left;my=y-top;
+        int w=mode==Mode.BUDGET?sheetWidth:208,h=mode==Mode.BUDGET?sheetHeight:160;
+        g.fill(0,0,width,height,0xa0120e15);
+        g.pose().pushPose();g.pose().translate(left,top,0);
+        ExchangeStyle.panel(g,w,h);
+        String heading=mode==Mode.BUDGET?"Demand budget":"Exchange desk";
+        draw(g,heading,26,11,CREAM);
         String status=notice;
-        if(status.isEmpty()){
-            if(mode==Mode.LIST&&tab==3)status="Policy";
-            else if(mode==Mode.LIST||mode==Mode.PICK)status=filtered.size()+(tab==2&&mode==Mode.LIST?" blocked":" items");
+        if(status.isEmpty()&&mode!=Mode.BUDGET){
+            if((mode==Mode.LIST||mode==Mode.PICK)&&tab!=3)status=filtered.size()+(tab==2&&mode==Mode.LIST?" blocked":" items");
             else status=TABS[tab];
         }
-        String shortText=fit(status,94);
-        draw(g,shortText,194-font.width(shortText),12,GOLD);
-        if(hot(100,7,96,17))hint(status);
-        if(mode==Mode.NODE)node(g);
+        int start=32+font.width(heading);
+        String shortText=fit(status,w-33-start);
+        draw(g,shortText,w-33-font.width(shortText),11,GOLD);
+        if(!status.isEmpty()&&hot(start,7,w-33-start,16))hint(status);
+        button(g,w-27,HELP_Y,16,"?",false,()->{help=true;drag=-1;});
+        if(hot(w-27,HELP_Y,16,16))hint("Guide");
+        if(mode==Mode.BUDGET)sheet(g);
+        else if(mode==Mode.NODE)node(g);
         else if(mode==Mode.CELL)cell(g);
         else if(mode==Mode.MEMBER_REMOVE)confirmRemove(g);
         else if(mode==Mode.CURVE)curve(g);
         else if(mode==Mode.LIST||mode==Mode.PICK)list(g);else detail(g);
         g.pose().popPose();
         for(var widget:children())if(widget instanceof EditBox box)box.render(g,x,y,partial);
-        if(tip!=null)ExchangeStyle.tooltip(g,font,tip,x,y,width,height,tipAccent);
+        if(help)showGuide(g);
+        else if(tip!=null)ExchangeStyle.tooltip(g,font,tip,x,y,width,height,tipAccent);
     }
     @Override public boolean mouseClicked(double x,double y,int button){
+        if(help){help=false;return true;}
         if(busy)return true;
         if(super.mouseClicked(x,y,button))return true;
         setFocused(null);
@@ -569,15 +676,16 @@ final class AdminScreen extends Screen {
         return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy){
+        if(help)return true;
         if(mode==Mode.BUDGET){
-            if(!busy){if(dx!=0||hasShiftDown())moveColumn((dx!=0?dx:dy)>0?-1:1);
-                else if(dy!=0)moveRow(dy>0?-1:1);}
+            if(!busy&&(dx!=0||dy!=0))scrollList(dx!=0||hasShiftDown()||x-left<railWidth()+13,(dx!=0?dx:dy)>0?-1:1);
             return true;
         }
         if(!busy&&(mode==Mode.LIST||mode==Mode.PICK)&&dy!=0)flip(dy>0?-1:1);
         return true;
     }
     @Override public boolean keyPressed(int keyCode,int scan,int modifiers){
+        if(help){if(keyCode==256||keyCode==257)help=false;return true;}
         if(keyCode==256){if(busy)onClose();else back();return true;}
         return super.keyPressed(keyCode,scan,modifiers);
     }
